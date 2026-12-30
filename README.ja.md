@@ -1,0 +1,352 @@
+# Hitchless
+
+[English](README.md)
+
+Hitchless は、長く複雑な一覧でも滑らかにスクロールできる iOS 向けのリスト表示ライブラリです。各行の高さと部品の座標をバックグラウンドスレッドで計算しておき、スクロール中のメインスレッドは計算済みの座標をセルへ代入するだけにします。
+
+`UICollectionView` を基盤としており、UIKit と SwiftUI のどちらのアプリでも利用できます。外部ライブラリへの依存はありません。
+
+![Hitchless と ScrollView + LazyVStack、UICollectionView + CompositionalLayout のスクロール比較。Hitchless の引っかかりが最も少ない](docs/hitchless.gif)
+
+<sub>iPhone 17 で計測した 1 秒間を、半分の速さで再生しています。赤い印は、フレームが間に合わなかった瞬間です。数値と条件は[パフォーマンス](#パフォーマンス)をご覧ください。</sub>
+
+- iOS 18 以上
+- Swift 6.2 以上（Xcode 26 以上）
+
+## 背景
+
+120 Hz のディスプレイでは、約 8.33 ms ごとに次のフレームを用意する必要があります。間に合わなければ直前のフレームが画面に残り、スクロールの引っかかり（ヒッチ）として現れます。
+
+`ScrollView + LazyVStack` や `UICollectionView + CompositionalLayout` では、新しい行が画面に入るたびに、文字の計測と制約の解決がメインスレッドで行われます。複雑な行が次々と現れる高速スクロールでは、この計算が締切を超えやすくなります。
+
+Hitchless は、この計算を行が画面に入る前に済ませます。
+
+```mermaid
+---
+config:
+  layout: dagre
+  flowchart:
+    wrappingWidth: 300
+---
+flowchart LR
+    item["<b>HitchlessItem</b><br/>行データと配置計算"]
+    frames["<b>Frames</b><br/>計算済みの CGRect"]
+    cell["<b>UICollectionViewCell</b><br/>再利用セル"]
+    item -->|"バックグラウンドで計算"| frames
+    frames -->|"メインスレッドで代入"| cell
+    classDef box fill:#dbeafe,stroke:#2563eb,color:#111827
+    class item,frames,cell box
+```
+
+## パフォーマンス
+
+デザインとデータをそろえた SNS 風の一覧を、実機の iPhone 17（iOS 26.0 / 120 Hz / Release ビルド）で 2,000 pt/s・12 秒間スクロールし、Instruments の Animation Hitches で記録しました。計測は方式ごとに 3 回です。
+
+![2,000 pt/s 実機スクロール比較](docs/benchmark-results.png)
+
+![計測セルと Commit / GPU Render 内訳](docs/benchmark-analysis.png)
+
+<details>
+<summary>詳細数値と計測条件</summary>
+
+| 方式 | 平均 (ms/s) | P90 (ms/s) | P99 (ms/s) | 最長のヒッチ (ms) | 平均 FPS |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| **Hitchless** | **3.9** | **8.3** | **16.7** | **8.33** | **119.2** |
+| ScrollView + LazyVStack | 113.9 | 125.0 | 141.7 | 16.67 | 106.1 |
+| UICollectionView + CompositionalLayout | 140.5 | 158.4 | 166.7 | 25.00 | 103.0 |
+
+- 平均・P90・P99 は、スクロール 1 秒あたりに引っかかった時間（Hitch Time Ratio）です。小さいほど滑らかです。
+- 各回とも、1.5 秒の待機と 2.5 秒のウォームアップのあとに 12 秒間スクロールしました。3 方式を交互に 3 ラウンド実行し、全 9 回とも Thermal State は `Nominal` でした。
+- 平均 FPS は `displayed-surfaces-interval` から、P90 と P99 は 1 秒の区間を 50 ms ずつずらした集計（方式ごとに 663 サンプル）から算出しました。
+- 結果は計測日によって変わります。別の日に同じ計測を行ったときの平均は、表の順に 5.3、115.3、146.5 ms/s でした。冒頭のアニメーションは、この 2 回目の計測を使っています。
+
+</details>
+
+<details>
+<summary>手元の実機で計測する</summary>
+
+1. `Benchmark/Benchmark.xcodeproj` を開き、チームと自分用の Bundle Identifier を設定します。ロックを解除し、低電力モードをオフにした iPhone で、アプリを一度実行します。
+2. 次のコマンドで 3 方式を 3 回ずつ記録し、結果の表を出力します。
+
+```sh
+python3 Benchmark/benchmark.py --device <UDID> --bundle-id <Bundle Identifier>
+```
+
+</details>
+
+## 導入
+
+Xcode の **File > Add Package Dependencies…** で `https://github.com/toyoshin5/Hitchless` を入力します。`Package.swift` に書く場合は次のとおりです。
+
+```swift
+.package(url: "https://github.com/toyoshin5/Hitchless", from: "0.1.0")
+```
+
+## 使い方
+
+メモの一覧を例に説明します。一覧そのものの作り方は UIKit のアプリでも SwiftUI のアプリでも同じで、最後の手順だけが異なります。同じコードを `Example/Example.xcodeproj` で実行できます。UIKit、SwiftUI、上端に固定する行の 3 つのタブがあります。
+
+### 1. 行を定義する
+
+行のデータを `HitchlessItem` に準拠させます。`frames(with:)` では、行の高さと、中に並べる部品の座標を返します。バックグラウンドスレッドから呼ばれるため、ビューには触れずに計算だけを行います。
+
+`Metrics` には、レイアウトに影響する条件を入れます。値が変わると、Hitchless が行を計算し直します。文字サイズを入れておくと Dynamic Type に対応できます。
+
+```swift
+import Hitchless
+import UIKit
+
+struct Note: HitchlessItem {
+    struct Metrics: Equatable, Sendable {
+        let width: CGFloat
+        let textSize: UIContentSizeCategory
+
+        var font: UIFont {
+            .preferredFont(
+                forTextStyle: .body,
+                compatibleWith: UITraitCollection(preferredContentSizeCategory: textSize)
+            )
+        }
+    }
+
+    struct Frames: HitchlessItemFrames {
+        let font: UIFont
+        let text: CGRect
+        let rowHeight: CGFloat
+    }
+
+    let id: UUID
+    let text: String
+
+    func frames(with metrics: Metrics) -> Frames {
+        let width = metrics.width - 32
+        let height = ceil((text as NSString).boundingRect(
+            with: CGSize(width: width, height: .greatestFiniteMagnitude),
+            options: .usesLineFragmentOrigin,
+            attributes: [.font: metrics.font],
+            context: nil
+        ).height)
+        return Frames(
+            font: metrics.font,
+            text: CGRect(x: 16, y: 12, width: width, height: height),
+            rowHeight: height + 24
+        )
+    }
+}
+```
+
+1 つの一覧で複数のデザインのセルを使う場合は、行のデータを `enum` にし、ケースごとにセルを登録します。
+
+### 2. セルを作る
+
+セルは、計算済みの座標を代入するだけです。
+
+```swift
+final class NoteCell: UICollectionViewCell {
+    private let label = UILabel()
+    private var frames: Note.Frames?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        label.numberOfLines = 0
+        // 計算と同じ位置で折り返す
+        label.lineBreakStrategy = []
+        contentView.addSubview(label)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    func show(_ note: HitchlessPreparedItem<Note>) {
+        label.text = note.item.text
+        label.font = note.frames.font
+        frames = note.frames
+        setNeedsLayout()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        label.frame = frames?.text ?? .zero
+    }
+}
+```
+
+### 3. 一覧を表示する
+
+`HitchlessDataSource` は Diffable Data Source と同じ考え方で動きます。表示したい行をすべて渡すと、前回との差分を反映します。幅が決まるまでは `metrics` に `nil` を渡します。
+
+```swift
+final class NotesViewController: UIViewController, UICollectionViewDelegate {
+    var onSelect: (Note) -> Void = { _ in }
+
+    private let cell = UICollectionView.CellRegistration<NoteCell, HitchlessPreparedItem<Note>> { cell, _, note in
+        cell.show(note)
+    }
+    private lazy var list = HitchlessCollectionView(in: self)
+    private lazy var dataSource = HitchlessDataSource<Note>(collectionView: list) { [cell] list, indexPath, note in
+        list.dequeueConfiguredReusableCell(using: cell, for: indexPath, item: note)
+    }
+    private var notes: [Note] = []
+    private var metrics: Note.Metrics?
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        list.frame = view.bounds
+        list.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        list.delegate = self
+        view.addSubview(list)
+    }
+
+    // 幅が決まったときと、幅や文字サイズが変わったときに呼ばれる
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        if metrics != currentMetrics {
+            show(notes, animated: false)
+        }
+    }
+
+    private var currentMetrics: Note.Metrics? {
+        guard list.rowWidth > 0 else { return nil }
+        return .init(width: list.rowWidth, textSize: traitCollection.preferredContentSizeCategory)
+    }
+
+    func show(_ notes: [Note], animated: Bool) {
+        self.notes = notes
+        metrics = currentMetrics
+        dataSource.setRows(
+            notes.map { HitchlessRow(content: .item($0)) },
+            metrics: metrics,
+            animated: animated
+        )
+    }
+
+    func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
+        if let note = dataSource.item(at: indexPath)?.item {
+            onSelect(note)
+        }
+    }
+}
+```
+
+コレクションビューの `delegate` は自由に使えます。
+
+### 4. 画面に置く
+
+UIKit のアプリでは、通常のビューコントローラと同じように使います。データが変わったら `show(_:animated:)` を呼びます。
+
+```swift
+let screen = NotesViewController()
+screen.onSelect = { [weak navigation] note in
+    navigation?.pushViewController(NoteDetailViewController(note: note), animated: true)
+}
+screen.show(notes, animated: false)
+```
+
+SwiftUI のアプリでは、一度だけラップします。データが変わるたびに、SwiftUI が `updateUIViewController` を呼びます。
+
+```swift
+import SwiftUI
+
+struct NotesList: UIViewControllerRepresentable {
+    let notes: [Note]
+    let onSelect: (Note) -> Void
+
+    func makeUIViewController(context: Context) -> NotesViewController {
+        NotesViewController()
+    }
+
+    func updateUIViewController(_ screen: NotesViewController, context: Context) {
+        screen.onSelect = onSelect
+        screen.show(notes, animated: context.transaction.animation != nil)
+    }
+}
+
+struct NotesScreen: View {
+    @State private var notes: [Note] = []
+    @State private var path: [Note.ID] = []
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            NotesList(notes: notes) { path.append($0.id) }
+                .ignoresSafeArea()
+                .navigationTitle("Notes")
+                .navigationDestination(for: Note.ID.self) { id in
+                    Text(notes.first { $0.id == id }?.text ?? "")
+                }
+        }
+    }
+}
+```
+
+## 機能
+
+### SwiftUI の行
+
+プロフィールや検索欄のように数の少ない要素は、SwiftUI で作れます。行が持つのは `id` だけで、ビューは `swiftUIProvider` が返します。
+
+```swift
+let dataSource = HitchlessDataSource<Note>(collectionView: list) { list, indexPath, note in
+    list.dequeueConfiguredReusableCell(using: cell, for: indexPath, item: note)
+} swiftUIProvider: { id in
+    switch id {
+    case "banner": BannerView()
+    case "tabs": TabsView()
+    default: EmptyView()
+    }
+}
+
+let rows: [HitchlessRow<Note>] = [
+    HitchlessRow(content: .swiftUI(id: "banner"), sticky: .flexible(minimumHeight: 100)),
+    HitchlessRow(content: .swiftUI(id: "tabs"), sticky: .fixed)
+] + notes.map { HitchlessRow(content: .item($0)) }
+```
+
+- 同じ `id` を渡し続けているあいだは、行が画面の外にあっても、入力中の文字などの状態が保たれます。
+- `setRows` を呼ぶと、ビューも受け取り直します。ビューだけを更新したいときは `reconfigureSwiftUIRows()` を呼びます。
+- SwiftUI のアプリでは、`setRows` の前に `dataSource.environment = context.environment` を設定すると環境値を引き継げます。`context.transaction` を `setRows` に渡すと、行の中の変化もアニメーションします。
+
+### 上端に固定する行
+
+UIKit のセルでも SwiftUI のビューでも、どの行でも一覧の上端に固定できます。
+
+| `sticky` | 上端に来たときの動き |
+| --- | --- |
+| `.none` | そのまま流れる |
+| `.fixed` | 高さを保って止まる |
+| `.flexible(minimumHeight:)` | 止まって `minimumHeight` まで縮む。先頭の行なら、一覧を引き下げたときに伸びる |
+
+固定する行が複数あるときの動きは `HitchlessConfiguration.stickyStyle` で選びます。`.nearest` は次の行が前の行を押し出し、`.stacked` は上から積み重ねます。縮んだ量や伸びた量は、SwiftUI の行の中で `@Environment(HitchlessRowStretch.self)` から読み取れます。
+
+固定した行の下をほかの行が通るため、背景を付けてください。
+
+### スクロール位置
+
+- **上に行が増えたとき**: 画面に見えている行の位置を保ちます。
+- **途中から開くとき**: 会話の途中などから開く場合は、`setRows` に `initialID` を渡すと、その行が上端に来た状態で開きます。あとから上に行が増えても位置を保ちます。
+- **ヘッダーの下を差し替えるとき**: `setRows` の直前に `dataSource.pinRow(where:)` を呼ぶと、タブの行などを画面上の同じ高さに留められます。ユーザーがスクロールすると解除されます。
+- **特定の行へ移動するとき**: `dataSource.frame(ofRow:)` と `setContentOffset(_:animated:)` を使います。固定した行に隠れないように、`dataSource.stickyHeight` を引いてください。
+
+## 設定
+
+`HitchlessCollectionView(in:configuration:)` に `HitchlessConfiguration` を渡します。
+
+| プロパティ | 既定値 | 内容 |
+| --- | --- | --- |
+| `pageSize` | `30` | 1 回に準備する行数 |
+| `preparationDistance` | `4200` | 下に残る高さがこの値を下回ったら、次の行を準備する |
+| `stickyStyle` | `.nearest` | 固定する行が複数あるときの重なり方 |
+
+行の間隔や区切り線の設定はありません。`rowHeight` に含めて、セルの中で描いてください。一覧の周囲の余白には `contentInset` を使います。広い画面で行を読みやすい幅に収めたいときは、左右の値を大きくしてください。
+
+## 制約
+
+- **レイアウトは手で書く**: 右から左へ書く言語への対応も含めて、部品ごとの `CGRect` を自分で計算します。行が単純な場合や少ない場合は、`List` や標準の `UICollectionView` のほうが簡潔です。
+- **縦 1 列だけ**: グリッド、横スクロール、複数のセクション、スワイプ操作、ドラッグでの並べ替えには対応していません。
+- **遠くの行へは直接移動できない**: 行は上から順に準備するため、準備前の行に対して `frame(ofRow:)` は `nil` を返します。離れた行から開けるのは `initialID` を指定したときだけです。
+- **上に大量の行を追加したとき**: 見えている行が準備済みの範囲から外れるほど追加すると、スクロール位置は保たれません。
+- **SwiftUI の行はメインスレッドで計測する**: 繰り返し並ぶ行には使わず、少数の行にとどめてください。
+- **iOS 18 の `NavigationLink`**: `UINavigationController` の中では、SwiftUI の行に置いた `NavigationLink` が押せません。`Button` にして、ビューコントローラから遷移してください。SwiftUI の `NavigationStack` の中や iOS 26 以上では問題ありません。
+
+## ライセンス
+
+[MIT License](LICENSE) で公開しています。
