@@ -6,7 +6,7 @@ Hitchless is a scrolling list for iOS that calculates row layout on a background
 
 It is built on `UICollectionView`, works in both UIKit and SwiftUI apps, and lets you mix UIKit cells and SwiftUI views in one list. It has no third-party dependencies.
 
-![Hitchless scrolls smoothly next to ScrollView + LazyVStack and UICollectionView + CompositionalLayout, and has the lowest hitch time](docs/hitchless.gif)
+![Hitchless scrolls smoothly next to ScrollView + LazyVStack and UICollectionView with CompositionalLayout and FlowLayout, and has the lowest hitch time](docs/hitchless.gif)
 
 <sub>One measured second on an iPhone 17, replayed at half speed. Red marks the moments when a frame was late. See [Benchmarks](#benchmarks) for the numbers and conditions.</sub>
 
@@ -16,7 +16,7 @@ It is built on `UICollectionView`, works in both UIKit and SwiftUI apps, and let
 
 A ProMotion (120 Hz) display needs a new frame about every 8.33 ms. If the app takes longer than that, the previous frame stays on screen and the scroll visibly stutters. This is called a hitch.
 
-`ScrollView + LazyVStack` and `UICollectionView + CompositionalLayout` measure text and resolve layout on the main thread each time a new row appears. When rows arrive quickly, that work adds up and misses the deadline.
+`ScrollView + LazyVStack` and `UICollectionView + CompositionalLayout` measure text and resolve layout on the main thread each time a new row appears. When rows arrive quickly, that work adds up and misses the deadline. `FlowLayout` lets you supply the row heights in advance, but the layout inside each row still runs on the main thread.
 
 Hitchless measures each row before it is needed, on a background thread, and caches the result. While scrolling, the main thread only assigns the finished frames to cells.
 
@@ -39,25 +39,28 @@ flowchart LR
 
 ## Benchmarks
 
-The same social feed, with the same design and data, was scrolled at 2,000 pt/s for 12 seconds on an iPhone 17 (iOS 26.0, 120 Hz, Release build) and recorded with the Animation Hitches instrument. Each approach was run three times.
+The same social feed, with the same design and data, was scrolled automatically at 2,000 pt/s for 12 seconds on an iPhone 17 (iOS 26.0, 120 Hz, Release build) and recorded with the Animation Hitches instrument. Each approach was run three times.
 
 ![Scroll benchmark at 2,000 pt/s on a device](docs/benchmark-results-en.png)
 
 ![The benchmark cell, and commit and GPU render times](docs/benchmark-analysis-en.png)
+
+<sub>* Measured with automatic scrolling, without touch. In a separate test that simulated finger flicks, the gaps were smaller and LazyVStack was about as smooth as Hitchless. Numbers also vary from session to session.</sub>
 
 <details>
 <summary>Numbers and conditions</summary>
 
 | Approach | Average (ms/s) | P90 (ms/s) | P99 (ms/s) | Longest hitch (ms) | Average fps |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| **Hitchless** | **3.9** | **8.3** | **16.7** | **8.33** | **119.2** |
-| ScrollView + LazyVStack | 113.9 | 125.0 | 141.7 | 16.67 | 106.1 |
-| UICollectionView + CompositionalLayout | 140.5 | 158.4 | 166.7 | 25.00 | 103.0 |
+| **Hitchless** | **5.6** | **16.7** | **16.7** | **8.33** | **119.1** |
+| UICollectionView + FlowLayout | 77.5 | 83.3 | 100.0 | 16.67 | 110.4 |
+| ScrollView + LazyVStack | 113.0 | 125.0 | 133.4 | 16.67 | 105.9 |
+| UICollectionView + CompositionalLayout | 147.5 | 158.4 | 183.4 | 25.00 | 102.3 |
 
 - The first three number columns are hitch time ratios: milliseconds of hitching per second of scrolling. Lower is better.
-- Each run waits 1.5 seconds, warms up by scrolling for 2.5 seconds, and then scrolls for 12 seconds. The three approaches took turns for three rounds, and the thermal state was `Nominal` in all nine runs.
+- Each run waits 1.5 seconds, warms up by scrolling for 2.5 seconds, and then scrolls for 12 seconds. The four approaches took turns for three rounds, and the thermal state was `Nominal` in all twelve runs. One Hitchless recording was incomplete and was repeated after the last round.
 - Average fps comes from `displayed-surfaces-interval`. P90 and P99 come from a one-second window moved in 50 ms steps (663 samples per approach).
-- Results vary between sessions. Repeating the experiment on another day gave averages of 5.3, 115.3 and 146.5 ms/s, in the same order as the table. The animation at the top uses that second session.
+- FlowLayout was given exact row heights, measured for all 1,200 rows before scrolling started. That time is not part of the result. Its cell is the same Auto Layout cell as in the CompositionalLayout version.
 
 </details>
 
@@ -65,7 +68,7 @@ The same social feed, with the same design and data, was scrolled at 2,000 pt/s 
 <summary>Run it on your own device</summary>
 
 1. Open `Benchmark/Benchmark.xcodeproj`, choose your team and a bundle identifier of your own, and run the app once on an unlocked iPhone with Low Power Mode off.
-2. Record the three approaches, three times each, and print the table:
+2. Record the four approaches, three times each, and print the table:
 
 ```sh
 python3 Benchmark/benchmark.py --device <UDID> --bundle-id <your bundle identifier>

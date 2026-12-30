@@ -18,10 +18,11 @@ from pathlib import Path
 
 MODES = {
     "hitchless": "Hitchless",
+    "flow": "UICollectionView + FlowLayout",
     "swiftui": "ScrollView + LazyVStack",
     "compositional": "UICollectionView + CompositionalLayout",
 }
-SPEED, DURATION, WARMUP, TIME_LIMIT = 2000, 12, 1.5, 19
+SPEED, DURATION, WARMUP, TIME_LIMIT = 2000, 12, 1.5, 22
 
 
 # Recording
@@ -99,6 +100,10 @@ def analyze(trace: Path) -> dict:
         return [(at, row) for at, row in timed if start <= at <= end]
 
     hitches = [(at, float(row["duration"].text) / 1e6) for at, row in started_in_interval(hitch_rows.result())]
+    frames = len(started_in_interval(surface_rows.result()))
+    # xctrace sometimes saves a trace without the scrolling, which would count as a run without hitches
+    if frames < (end - start) * 30:
+        raise SystemExit(f"{trace.name} has only {frames} frames, so it is incomplete. Record it again.")
     # Hitch time in every one-second window, moved in 50 ms steps
     windows = []
     at = start
@@ -109,7 +114,7 @@ def analyze(trace: Path) -> dict:
         "seconds": end - start,
         "hitches": [length for _, length in hitches],
         "windows": windows,
-        "frames": len(started_in_interval(surface_rows.result())),
+        "frames": frames,
         "thermal": {row["thermal-state"].get("fmt") for row in thermal_rows.result() if "thermal-state" in row},
     }
 
@@ -156,7 +161,7 @@ def main() -> None:
     modes = list(MODES)
     for number in range(options.rounds):
         # Change the order every round, so that no approach always runs on a warmer device
-        for mode in modes[number % 3:] + modes[:number % 3]:
+        for mode in modes[number % len(modes):] + modes[:number % len(modes)]:
             print(f"Round {number + 1}: {MODES[mode]}", flush=True)
             record(options.device, options.bundle_id, mode, options.output / f"{mode}_run{number + 1}.trace")
             time.sleep(3)

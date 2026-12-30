@@ -4,12 +4,14 @@ import UIKit
 enum BenchmarkMode: String, CaseIterable {
     case swiftui
     case compositional
+    case flow
     case hitchless
 
     var title: String {
         switch self {
         case .swiftui: "ScrollView + LazyVStack"
         case .compositional: "UICollectionView + CompositionalLayout"
+        case .flow: "UICollectionView + FlowLayout"
         case .hitchless: "Hitchless"
         }
     }
@@ -97,8 +99,8 @@ struct BenchmarkRootView: View {
             switch selectedMode {
             case .swiftui:
                 SwiftUIBenchmarkView(items: items, config: config)
-            case .compositional:
-                CompositionalBenchmarkContainer(items: items, config: config)
+            case .compositional, .flow:
+                CollectionViewBenchmarkContainer(items: items, config: config)
             case .hitchless:
                 HitchlessBenchmarkContainer(items: items, config: config)
             }

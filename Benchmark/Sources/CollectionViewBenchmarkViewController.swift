@@ -1,25 +1,29 @@
 import SwiftUI
 import UIKit
 
-struct CompositionalBenchmarkContainer: UIViewControllerRepresentable {
+struct CollectionViewBenchmarkContainer: UIViewControllerRepresentable {
     let items: [BenchmarkItem]
     let config: BenchmarkConfig
 
-    func makeUIViewController(context: Context) -> CompositionalBenchmarkViewController {
-        CompositionalBenchmarkViewController(items: items, config: config)
+    func makeUIViewController(context: Context) -> CollectionViewBenchmarkViewController {
+        CollectionViewBenchmarkViewController(items: items, config: config)
     }
 
-    func updateUIViewController(_ uiViewController: CompositionalBenchmarkViewController, context: Context) {}
+    func updateUIViewController(_ uiViewController: CollectionViewBenchmarkViewController, context: Context) {}
 }
 
-final class CompositionalBenchmarkViewController: UIViewController {
+final class CollectionViewBenchmarkViewController: UIViewController {
     private let items: [BenchmarkItem]
+    private let usesFlowLayout: Bool
     private let driver: ScrollDriver
+    /// The row heights for the flow layout, calculated before the list appears
+    private var heights: [CGFloat] = []
     private var collectionView: UICollectionView!
     private var dataSource: UICollectionViewDiffableDataSource<Int, Int>!
 
     init(items: [BenchmarkItem], config: BenchmarkConfig) {
         self.items = items
+        usesFlowLayout = config.mode == .flow
         driver = ScrollDriver(config: config)
         super.init(nibName: nil, bundle: nil)
     }
@@ -33,22 +37,10 @@ final class CompositionalBenchmarkViewController: UIViewController {
         super.viewDidLoad()
         view.backgroundColor = .systemBackground
 
-        let itemSize = NSCollectionLayoutSize(
-            widthDimension: .fractionalWidth(1.0),
-            heightDimension: .estimated(220)
-        )
-        let item = NSCollectionLayoutItem(layoutSize: itemSize)
-        let groupSize = NSCollectionLayoutSize(
-            widthDimension: .fractionalWidth(1.0),
-            heightDimension: .estimated(220)
-        )
-        let group = NSCollectionLayoutGroup.vertical(layoutSize: groupSize, subitems: [item])
-        let section = NSCollectionLayoutSection(group: group)
-        let layout = UICollectionViewCompositionalLayout(section: section)
-
-        collectionView = UICollectionView(frame: view.bounds, collectionViewLayout: layout)
+        collectionView = UICollectionView(frame: view.bounds, collectionViewLayout: usesFlowLayout ? makeFlowLayout() : makeCompositionalLayout())
         collectionView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         collectionView.backgroundColor = .systemBackground
+        collectionView.delegate = self
         view.addSubview(collectionView)
 
         let itemsRef = items
@@ -66,6 +58,45 @@ final class CompositionalBenchmarkViewController: UIViewController {
         dataSource.apply(snapshot, animatingDifferences: false)
 
         driver.attach(to: collectionView)
+    }
+
+    private func makeCompositionalLayout() -> UICollectionViewLayout {
+        let itemSize = NSCollectionLayoutSize(
+            widthDimension: .fractionalWidth(1.0),
+            heightDimension: .estimated(220)
+        )
+        let item = NSCollectionLayoutItem(layoutSize: itemSize)
+        let groupSize = NSCollectionLayoutSize(
+            widthDimension: .fractionalWidth(1.0),
+            heightDimension: .estimated(220)
+        )
+        let group = NSCollectionLayoutGroup.vertical(layoutSize: groupSize, subitems: [item])
+        let section = NSCollectionLayoutSection(group: group)
+        return UICollectionViewCompositionalLayout(section: section)
+    }
+
+    /// Every row is measured before the list appears, so that no height has to be calculated while scrolling
+    private func makeFlowLayout() -> UICollectionViewLayout {
+        let sizingCell = AutoLayoutPostCell()
+        let fittingSize = CGSize(width: UIScreen.main.bounds.width, height: 0)
+        heights = items.map { item in
+            sizingCell.configure(with: item)
+            return sizingCell.contentView.systemLayoutSizeFitting(
+                fittingSize, withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel
+            ).height
+        }
+        let layout = UICollectionViewFlowLayout()
+        layout.estimatedItemSize = .zero
+        layout.minimumLineSpacing = 0
+        return layout
+    }
+}
+
+extension CollectionViewBenchmarkViewController: UICollectionViewDelegateFlowLayout {
+    func collectionView(
+        _ collectionView: UICollectionView, layout: UICollectionViewLayout, sizeForItemAt indexPath: IndexPath
+    ) -> CGSize {
+        CGSize(width: collectionView.bounds.width, height: heights[indexPath.item])
     }
 }
 
