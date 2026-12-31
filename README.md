@@ -8,7 +8,7 @@ It is built on `UICollectionView`, works in both UIKit and SwiftUI apps, and let
 
 ![Hitchless scrolls smoothly next to ScrollView + LazyVStack and UICollectionView with CompositionalLayout and FlowLayout, and has the lowest hitch time](docs/hitchless.gif)
 
-<sub>One measured second on an iPhone 17, replayed at half speed. Red marks the moments when a frame was late. See [Benchmarks](#benchmarks) for the numbers and conditions.</sub>
+<sub>Five flicks on an iPhone 17: the late frames of one measured run, replayed at double speed. Red marks the moments when a frame was late. See [Benchmarks](#benchmarks) for the numbers and conditions.</sub>
 
 **Requirements:** iOS 18 or later, Swift 6.2 or later (Xcode 26 or later)
 
@@ -39,28 +39,29 @@ flowchart LR
 
 ## Benchmarks
 
-The same social feed, with the same design and data, was scrolled automatically at 2,000 pt/s for 12 seconds on an iPhone 17 (iOS 26.0, 120 Hz, Release build) and recorded with the Animation Hitches instrument. Each approach was run three times.
+A social feed, in which every post shows eight replies, was flicked five times, once per second, on an iPhone 17 (iOS 26.0, 120 Hz, Release build) and recorded with the Animation Hitches instrument. The design and data are the same in all four approaches. Each approach was run three times.
 
-![Scroll benchmark at 2,000 pt/s on a device](docs/benchmark-results-en.png)
+![Benchmark of five flicks on posts with replies](docs/benchmark-results-en.png)
 
 ![The benchmark cell, and commit and GPU render times](docs/benchmark-analysis-en.png)
 
-<sub>* Measured with automatic scrolling, without touch. In a separate test that simulated finger flicks, the gaps were smaller and LazyVStack was about as smooth as Hitchless. Numbers also vary from session to session.</sub>
+<sub>* Posts with many lines of text to lay out make the difference easy to see. With plain posts the gaps were smaller, and LazyVStack was about as smooth as Hitchless. Numbers also vary from session to session.</sub>
 
 <details>
 <summary>Numbers and conditions</summary>
 
 | Approach | Average (ms/s) | P90 (ms/s) | P99 (ms/s) | Longest hitch (ms) | Average fps |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| **Hitchless** | **5.6** | **16.7** | **16.7** | **8.33** | **119.1** |
-| UICollectionView + FlowLayout | 77.5 | 83.3 | 100.0 | 16.67 | 110.4 |
-| ScrollView + LazyVStack | 113.0 | 125.0 | 133.4 | 16.67 | 105.9 |
-| UICollectionView + CompositionalLayout | 147.5 | 158.4 | 183.4 | 25.00 | 102.3 |
+| **Hitchless** | **6.1** | **16.7** | **33.3** | **8.33** | **116.7** |
+| UICollectionView + FlowLayout | 18.3 | 33.3 | 41.7 | 8.34 | 114.5 |
+| UICollectionView + CompositionalLayout | 33.9 | 50.0 | 125.0 | 33.34 | 114.4 |
+| ScrollView + LazyVStack | 83.9 | 116.7 | 183.4 | 16.67 | 107.1 |
 
 - The first three number columns are hitch time ratios: milliseconds of hitching per second of scrolling. Lower is better.
-- Each run waits 1.5 seconds, warms up by scrolling for 2.5 seconds, and then scrolls for 12 seconds. The four approaches took turns for three rounds, and the thermal state was `Nominal` in all twelve runs. One Hitchless recording was incomplete and was repeated after the last round.
-- Average fps comes from `displayed-surfaces-interval`. P90 and P99 come from a one-second window moved in 50 ms steps (663 samples per approach).
-- FlowLayout was given exact row heights, measured for all 1,200 rows before scrolling started. That time is not part of the result. Its cell is the same Auto Layout cell as in the CompositionalLayout version.
+- The benchmark app produces the touches itself, so every run gets the same flicks: 330 pt in 0.03 seconds. The list then moved at 8,083 to 10,071 pt/s on average, depending on the approach.
+- Each run starts from a standstill at the top of the list, and the five seconds of flicking are measured. The four approaches took turns for three rounds, and the thermal state was `Nominal` in all twelve runs. One Hitchless recording was incomplete and was repeated right away.
+- Average fps comes from `displayed-surfaces-interval`. P90 and P99 come from a one-second window moved in 50 ms steps (about 240 samples per approach).
+- FlowLayout was given exact row heights, measured for all 600 rows before scrolling started. That time is not part of the result. Its cell is the same Auto Layout cell as in the CompositionalLayout version.
 
 </details>
 
@@ -73,6 +74,8 @@ The same social feed, with the same design and data, was scrolled automatically 
 ```sh
 python3 Benchmark/benchmark.py --device <UDID> --bundle-id <your bundle identifier>
 ```
+
+Use `--replies 0` for plain posts and `--flick-duration 0.1` for gentler flicks. The benchmark app creates its touches with private API, so do not copy that part into an app you ship. Hitchless itself uses no private API.
 
 </details>
 

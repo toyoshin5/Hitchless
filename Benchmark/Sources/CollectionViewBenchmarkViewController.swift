@@ -114,6 +114,10 @@ private final class AutoLayoutPostCell: UICollectionViewCell {
     private let quoteBodyLabel = UILabel()
     private let footerStack = UIStackView()
     private var metricViews: [MetricBadgeView] = []
+    private let repliesStack = UIStackView()
+    private var replyViews: [ReplyView] = []
+    private lazy var repliesTop = repliesStack.topAnchor.constraint(equalTo: rightStack.bottomAnchor)
+    private let rightStack = UIStackView()
     private let separatorView = UIView()
 
     override init(frame: CGRect) {
@@ -220,18 +224,29 @@ private final class AutoLayoutPostCell: UICollectionViewCell {
             footerStack.addArrangedSubview(mv)
         }
 
-        let rightStack = UIStackView(arrangedSubviews: [headerStack, bodyLabel, tagsStack, quoteContainer, footerStack])
+        for view in [headerStack, bodyLabel, tagsStack, quoteContainer, footerStack] {
+            rightStack.addArrangedSubview(view)
+        }
         rightStack.axis = .vertical
         rightStack.spacing = 8
         rightStack.setCustomSpacing(6, after: headerStack)
         rightStack.setCustomSpacing(10, after: quoteContainer)
         rightStack.translatesAutoresizingMaskIntoConstraints = false
 
+        repliesStack.axis = .vertical
+        repliesStack.spacing = BenchmarkStyle.replySpacing
+        repliesStack.translatesAutoresizingMaskIntoConstraints = false
+        // A stack without replies has no height of its own
+        let emptyHeight = repliesStack.heightAnchor.constraint(equalToConstant: 0)
+        emptyHeight.priority = .defaultLow
+        emptyHeight.isActive = true
+
         separatorView.backgroundColor = .separator
         separatorView.translatesAutoresizingMaskIntoConstraints = false
 
         contentView.addSubview(avatarLabel)
         contentView.addSubview(rightStack)
+        contentView.addSubview(repliesStack)
         contentView.addSubview(separatorView)
 
         NSLayoutConstraint.activate([
@@ -243,7 +258,11 @@ private final class AutoLayoutPostCell: UICollectionViewCell {
             rightStack.leadingAnchor.constraint(equalTo: avatarLabel.trailingAnchor, constant: BenchmarkStyle.avatarSpacing),
             rightStack.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -BenchmarkStyle.horizontalPadding),
             rightStack.topAnchor.constraint(equalTo: contentView.topAnchor, constant: BenchmarkStyle.verticalPadding),
-            rightStack.bottomAnchor.constraint(equalTo: separatorView.topAnchor, constant: -BenchmarkStyle.verticalPadding),
+
+            repliesTop,
+            repliesStack.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: BenchmarkStyle.horizontalPadding),
+            repliesStack.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -BenchmarkStyle.horizontalPadding),
+            repliesStack.bottomAnchor.constraint(equalTo: separatorView.topAnchor, constant: -BenchmarkStyle.verticalPadding),
 
             quoteStack.leadingAnchor.constraint(equalTo: quoteContainer.leadingAnchor, constant: BenchmarkStyle.quotePadding),
             quoteStack.trailingAnchor.constraint(equalTo: quoteContainer.trailingAnchor, constant: -BenchmarkStyle.quotePadding),
@@ -286,6 +305,16 @@ private final class AutoLayoutPostCell: UICollectionViewCell {
         let counts = [item.replyCount, item.repostCount, item.likeCount, item.viewCount]
         for (index, mv) in metricViews.enumerated() {
             mv.setCount(counts[index])
+        }
+
+        // Every row has the same number of replies, so the views are added once and then reused
+        if replyViews.isEmpty, !item.replies.isEmpty {
+            replyViews = item.replies.map { _ in ReplyView() }
+            replyViews.forEach(repliesStack.addArrangedSubview)
+            repliesTop.constant = BenchmarkStyle.verticalPadding
+        }
+        for (view, reply) in zip(replyViews, item.replies) {
+            view.setReply(reply)
         }
     }
 }
@@ -358,5 +387,106 @@ private final class MetricBadgeView: UIView {
 
     func setCount(_ count: Int) {
         label.text = BenchmarkStyle.formatCount(count)
+    }
+}
+
+private final class ReplyView: UIView {
+    private let avatarLabel = UILabel()
+    private let nameLabel = UILabel()
+    private let handleLabel = UILabel()
+    private let timeLabel = UILabel()
+    private let bodyLabel = UILabel()
+    private let commentIconView = UIImageView(image: UIImage(systemName: "bubble.left"))
+    private let commentLabel = UILabel()
+    private let likeIconView = UIImageView(image: UIImage(systemName: "heart"))
+    private let likeLabel = UILabel()
+
+    init() {
+        super.init(frame: .zero)
+        backgroundColor = .secondarySystemBackground
+        layer.cornerRadius = BenchmarkStyle.replyCornerRadius
+        avatarLabel.font = BenchmarkStyle.replyAvatarFont
+        avatarLabel.textColor = .white
+        avatarLabel.textAlignment = .center
+        avatarLabel.layer.cornerRadius = BenchmarkStyle.replyAvatarSize / 2
+        avatarLabel.layer.masksToBounds = true
+        nameLabel.font = BenchmarkStyle.replyNameFont
+        nameLabel.textColor = .label
+        for label in [handleLabel, timeLabel] {
+            label.font = BenchmarkStyle.replyDetailFont
+            label.textColor = .secondaryLabel
+        }
+        bodyLabel.font = BenchmarkStyle.replyBodyFont
+        bodyLabel.textColor = .label
+        bodyLabel.numberOfLines = 0
+        for label in [commentLabel, likeLabel] {
+            label.font = BenchmarkStyle.footerFont
+            label.textColor = .secondaryLabel
+        }
+        for iconView in [commentIconView, likeIconView] {
+            iconView.contentMode = .scaleAspectFit
+            iconView.tintColor = .secondaryLabel
+        }
+        for label in [nameLabel, handleLabel, timeLabel] {
+            label.setContentHuggingPriority(.required, for: .horizontal)
+        }
+
+        let headerStack = UIStackView(arrangedSubviews: [nameLabel, handleLabel, UIView(), timeLabel])
+        headerStack.spacing = BenchmarkStyle.replyLineSpacing
+        let metricsStack = UIStackView(arrangedSubviews: [
+            metric(icon: commentIconView, label: commentLabel),
+            metric(icon: likeIconView, label: likeLabel)
+        ])
+        metricsStack.spacing = BenchmarkStyle.replyMetricSpacing
+        let textStack = UIStackView(arrangedSubviews: [headerStack, bodyLabel, metricsStack])
+        textStack.axis = .vertical
+        textStack.alignment = .leading
+        textStack.spacing = BenchmarkStyle.replyLineSpacing
+        for view in [avatarLabel, textStack] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(view)
+        }
+
+        let padding = BenchmarkStyle.replyPadding
+        NSLayoutConstraint.activate([
+            avatarLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: padding),
+            avatarLabel.topAnchor.constraint(equalTo: topAnchor, constant: padding),
+            avatarLabel.widthAnchor.constraint(equalToConstant: BenchmarkStyle.replyAvatarSize),
+            avatarLabel.heightAnchor.constraint(equalToConstant: BenchmarkStyle.replyAvatarSize),
+
+            textStack.leadingAnchor.constraint(equalTo: avatarLabel.trailingAnchor, constant: padding),
+            textStack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -padding),
+            textStack.topAnchor.constraint(equalTo: topAnchor, constant: padding),
+            textStack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -padding),
+            headerStack.widthAnchor.constraint(equalTo: textStack.widthAnchor),
+            metricsStack.heightAnchor.constraint(equalToConstant: BenchmarkStyle.replyMetricHeight)
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError()
+    }
+
+    func setReply(_ reply: BenchmarkReply) {
+        avatarLabel.text = reply.initials
+        avatarLabel.backgroundColor = BenchmarkStyle.avatarColors[reply.avatarColorIndex]
+        nameLabel.text = reply.name
+        handleLabel.text = reply.handle
+        timeLabel.text = reply.timeText
+        bodyLabel.text = reply.body
+        commentLabel.text = reply.commentText
+        likeLabel.text = reply.likeText
+    }
+
+    private func metric(icon: UIImageView, label: UILabel) -> UIView {
+        NSLayoutConstraint.activate([
+            icon.widthAnchor.constraint(equalToConstant: BenchmarkStyle.replyIconSize),
+            icon.heightAnchor.constraint(equalToConstant: BenchmarkStyle.replyIconSize)
+        ])
+        let stack = UIStackView(arrangedSubviews: [icon, label])
+        stack.alignment = .center
+        stack.spacing = BenchmarkStyle.replyLineSpacing
+        return stack
     }
 }

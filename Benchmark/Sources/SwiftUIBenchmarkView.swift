@@ -136,10 +136,77 @@ private struct SwiftUIBenchmarkRow: View {
             .padding(.horizontal, BenchmarkStyle.horizontalPadding)
             .padding(.vertical, BenchmarkStyle.verticalPadding)
 
+            if !item.replies.isEmpty {
+                VStack(spacing: BenchmarkStyle.replySpacing) {
+                    ForEach(item.replies.indices, id: \.self) { index in
+                        reply(item.replies[index])
+                    }
+                }
+                .padding(.horizontal, BenchmarkStyle.horizontalPadding)
+                .padding(.bottom, BenchmarkStyle.verticalPadding)
+            }
+
             Rectangle()
                 .fill(Color(uiColor: .separator))
                 .frame(height: BenchmarkStyle.separatorHeight)
         }
+    }
+
+    private func reply(_ reply: BenchmarkReply) -> some View {
+        HStack(alignment: .top, spacing: BenchmarkStyle.replyPadding) {
+            Text(reply.initials)
+                .font(.system(size: 10, weight: .bold))
+                .foregroundStyle(.white)
+                .frame(width: BenchmarkStyle.replyAvatarSize, height: BenchmarkStyle.replyAvatarSize)
+                .background(
+                    Circle()
+                        .fill(Color(uiColor: BenchmarkStyle.avatarColors[reply.avatarColorIndex]))
+                )
+
+            VStack(alignment: .leading, spacing: BenchmarkStyle.replyLineSpacing) {
+                HStack(spacing: BenchmarkStyle.replyLineSpacing) {
+                    Text(reply.name)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Color(uiColor: .label))
+                    Text(reply.handle)
+                        .foregroundStyle(Color(uiColor: .secondaryLabel))
+                    Spacer(minLength: BenchmarkStyle.replyLineSpacing)
+                    Text(reply.timeText)
+                        .foregroundStyle(Color(uiColor: .secondaryLabel))
+                }
+                .font(.system(size: 12))
+                .lineLimit(1)
+
+                Text(reply.body)
+                    .font(.system(size: 13))
+                    .foregroundStyle(Color(uiColor: .label))
+                    .fixedSize(horizontal: false, vertical: true)
+
+                HStack(spacing: BenchmarkStyle.replyMetricSpacing) {
+                    replyMetric(systemName: "bubble.left", text: reply.commentText)
+                    replyMetric(systemName: "heart", text: reply.likeText)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(BenchmarkStyle.replyPadding)
+        .background(
+            RoundedRectangle(cornerRadius: BenchmarkStyle.replyCornerRadius)
+                .fill(Color(uiColor: .secondarySystemBackground))
+        )
+    }
+
+    private func replyMetric(systemName: String, text: String) -> some View {
+        HStack(spacing: BenchmarkStyle.replyLineSpacing) {
+            Image(systemName: systemName)
+                .resizable()
+                .scaledToFit()
+                .frame(width: BenchmarkStyle.replyIconSize, height: BenchmarkStyle.replyIconSize)
+            Text(text)
+                .font(.system(size: 12, weight: .regular).monospacedDigit())
+        }
+        .foregroundStyle(Color(uiColor: .secondaryLabel))
+        .frame(height: BenchmarkStyle.replyMetricHeight)
     }
 
     private func metric(systemName: String, count: Int) -> some View {

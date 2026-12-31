@@ -19,10 +19,14 @@ enum BenchmarkMode: String, CaseIterable {
 
 struct BenchmarkConfig: Sendable {
     let mode: BenchmarkMode
-    let speedPointsPerSecond: CGFloat
-    let durationSeconds: TimeInterval
+    /// One flick per second. How many times the finger flicks, and how far and how quickly it moves
+    let flickCount: Int
+    let flickDistance: CGFloat
+    let flickDuration: TimeInterval
     let warmupSeconds: TimeInterval
     let itemCount: Int
+    /// The number of replies under every post. 0 gives plain posts
+    let replyCount: Int
     let autoStart: Bool
 
     static func fromArguments(_ args: [String] = ProcessInfo.processInfo.arguments) -> BenchmarkConfig {
@@ -32,17 +36,21 @@ struct BenchmarkConfig: Sendable {
         }
 
         let mode = value(for: "--mode").flatMap(BenchmarkMode.init(rawValue:)) ?? .hitchless
-        let speed = value(for: "--speed").flatMap(Double.init).map { CGFloat($0) } ?? 2000
-        let duration = value(for: "--duration").flatMap(Double.init) ?? 12.0
+        let flickCount = value(for: "--flicks").flatMap(Int.init) ?? 5
+        let flickDistance = value(for: "--flick-distance").flatMap(Double.init) ?? 330
+        let flickDuration = value(for: "--flick-duration").flatMap(Double.init) ?? 0.03
         let warmup = value(for: "--warmup").flatMap(Double.init) ?? 1.5
-        let count = value(for: "--count").flatMap(Int.init) ?? 1200
+        let count = value(for: "--count").flatMap(Int.init) ?? 600
+        let replyCount = value(for: "--replies").flatMap(Int.init) ?? 8
         let autoStart = !args.contains("--manual")
         return BenchmarkConfig(
             mode: mode,
-            speedPointsPerSecond: speed,
-            durationSeconds: duration,
+            flickCount: flickCount,
+            flickDistance: flickDistance,
+            flickDuration: flickDuration,
             warmupSeconds: warmup,
             itemCount: count,
+            replyCount: replyCount,
             autoStart: autoStart
         )
     }
@@ -54,7 +62,7 @@ struct HitchlessBenchmarkApp: App {
     private let items: [BenchmarkItem]
 
     init() {
-        items = BenchmarkDataGenerator.generate(count: config.itemCount)
+        items = BenchmarkDataGenerator.generate(count: config.itemCount, replyCount: config.replyCount)
     }
 
     var body: some Scene {
@@ -83,7 +91,7 @@ struct BenchmarkRootView: View {
                     .font(.system(size: 13, weight: .semibold))
                     .lineLimit(1)
                 Spacer()
-                Text("\(Int(config.speedPointsPerSecond)) pt/s")
+                Text("\(config.flickDistance.formatted()) pt / \(config.flickDuration.formatted()) s")
                     .font(.system(size: 12, weight: .medium).monospacedDigit())
                     .foregroundStyle(.secondary)
             }

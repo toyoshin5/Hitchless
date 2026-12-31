@@ -1,6 +1,17 @@
 import SwiftUI
 import UIKit
 
+struct BenchmarkReply: Equatable, Sendable {
+    let name: String
+    let handle: String
+    let initials: String
+    let avatarColorIndex: Int
+    let timeText: String
+    let body: String
+    let commentText: String
+    let likeText: String
+}
+
 struct BenchmarkItem: Identifiable, Equatable, Sendable {
     let id: Int
     let authorName: String
@@ -17,6 +28,7 @@ struct BenchmarkItem: Identifiable, Equatable, Sendable {
     let repostCount: Int
     let likeCount: Int
     let viewCount: Int
+    let replies: [BenchmarkReply]
 }
 
 enum BenchmarkStyle {
@@ -30,6 +42,14 @@ enum BenchmarkStyle {
     static let tagHorizontalInset: CGFloat = 8
     static let quotePadding: CGFloat = 10
     static let footerHeight: CGFloat = 20
+    static let replySpacing: CGFloat = 6
+    static let replyPadding: CGFloat = 8
+    static let replyCornerRadius: CGFloat = 10
+    static let replyAvatarSize: CGFloat = 24
+    static let replyLineSpacing: CGFloat = 4
+    static let replyMetricHeight: CGFloat = 16
+    static let replyMetricSpacing: CGFloat = 16
+    static let replyIconSize: CGFloat = 14
     static let separatorHeight: CGFloat = 0.5
 
     static let authorFont = UIFont.systemFont(ofSize: 15, weight: .semibold)
@@ -42,6 +62,10 @@ enum BenchmarkStyle {
     static let quoteAuthorFont = UIFont.systemFont(ofSize: 13, weight: .semibold)
     static let quoteBodyFont = UIFont.systemFont(ofSize: 13, weight: .regular)
     static let footerFont = UIFont.monospacedDigitSystemFont(ofSize: 12, weight: .regular)
+    static let replyAvatarFont = UIFont.systemFont(ofSize: 10, weight: .bold)
+    static let replyNameFont = UIFont.systemFont(ofSize: 13, weight: .semibold)
+    static let replyDetailFont = UIFont.systemFont(ofSize: 12, weight: .regular)
+    static let replyBodyFont = UIFont.systemFont(ofSize: 13, weight: .regular)
 
     static let avatarColors: [UIColor] = [
         UIColor(red: 0.24, green: 0.52, blue: 0.92, alpha: 1.0),
@@ -121,7 +145,7 @@ enum BenchmarkDataGenerator {
         "見た目を完全に揃えた同一データで計測することで、フレームワークごとの純粋な性能差を確認できます。"
     ]
 
-    static func generate(count: Int) -> [BenchmarkItem] {
+    static func generate(count: Int, replyCount: Int) -> [BenchmarkItem] {
         var rng = SplitMix64(state: 0x20261229_120F5EED)
         var result: [BenchmarkItem] = []
         result.reserveCapacity(count)
@@ -177,10 +201,28 @@ enum BenchmarkDataGenerator {
                     replyCount: rng.nextInt(upperBound: 120),
                     repostCount: rng.nextInt(upperBound: 450),
                     likeCount: 10 + rng.nextInt(upperBound: 3200),
-                    viewCount: 200 + rng.nextInt(upperBound: 45000)
+                    viewCount: 200 + rng.nextInt(upperBound: 45000),
+                    replies: (0..<replyCount).map { reply(itemIndex: i, index: $0) }
                 )
             )
         }
         return result
+    }
+
+    private static func reply(itemIndex: Int, index: Int) -> BenchmarkReply {
+        var rng = SplitMix64(state: UInt64(itemIndex * 31 + index) &* 0x9E3779B97F4A7C15 &+ 1)
+        let author = authors[rng.nextInt(upperBound: authors.count)]
+        let firstSentence = rng.nextInt(upperBound: sentences.count)
+        let sentenceCount = 1 + rng.nextInt(upperBound: 3)
+        return BenchmarkReply(
+            name: author.0,
+            handle: author.1,
+            initials: author.2,
+            avatarColorIndex: rng.nextInt(upperBound: BenchmarkStyle.avatarColors.count),
+            timeText: "\(1 + rng.nextInt(upperBound: 58))分",
+            body: (0..<sentenceCount).map { sentences[(firstSentence + $0) % sentences.count] }.joined(),
+            commentText: "\(rng.nextInt(upperBound: 120))",
+            likeText: "\(rng.nextInt(upperBound: 980))"
+        )
     }
 }

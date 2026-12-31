@@ -18,6 +18,19 @@ struct HitchlessPostItem: HitchlessItem {
         let width: CGFloat
     }
 
+    struct ReplyFrames: Equatable, Sendable {
+        let container: CGRect
+        let avatar: CGRect
+        let name: CGRect
+        let handle: CGRect
+        let time: CGRect
+        let body: CGRect
+        let commentIcon: CGRect
+        let comment: CGRect
+        let likeIcon: CGRect
+        let like: CGRect
+    }
+
     struct Frames: HitchlessItemFrames {
         let avatar: CGRect
         let author: CGRect
@@ -30,6 +43,7 @@ struct HitchlessPostItem: HitchlessItem {
         let quoteAuthor: CGRect
         let quoteBody: CGRect
         let footerMetrics: [CGRect]
+        let replies: [ReplyFrames]
         let separator: CGRect
         let rowHeight: CGFloat
     }
@@ -135,7 +149,18 @@ struct HitchlessPostItem: HitchlessItem {
             )
         }
 
-        let rowHeight = max(avatarRect.maxY, footerY + BenchmarkStyle.footerHeight) + vPad + BenchmarkStyle.separatorHeight
+        var contentMaxY = max(avatarRect.maxY, footerY + BenchmarkStyle.footerHeight) + vPad
+        var replyFrames: [ReplyFrames] = []
+        for reply in item.replies {
+            let frames = Self.replyFrames(reply, origin: CGPoint(x: hPad, y: contentMaxY), width: width - hPad * 2)
+            replyFrames.append(frames)
+            contentMaxY = frames.container.maxY + BenchmarkStyle.replySpacing
+        }
+        if !replyFrames.isEmpty {
+            contentMaxY += vPad - BenchmarkStyle.replySpacing
+        }
+
+        let rowHeight = contentMaxY + BenchmarkStyle.separatorHeight
         let separatorRect = CGRect(
             x: 0,
             y: rowHeight - BenchmarkStyle.separatorHeight,
@@ -155,8 +180,49 @@ struct HitchlessPostItem: HitchlessItem {
             quoteAuthor: quoteAuthorRect,
             quoteBody: quoteBodyRect,
             footerMetrics: footerRects,
+            replies: replyFrames,
             separator: separatorRect,
             rowHeight: rowHeight
+        )
+    }
+
+    private static func replyFrames(_ reply: BenchmarkReply, origin: CGPoint, width: CGFloat) -> ReplyFrames {
+        let padding = BenchmarkStyle.replyPadding
+        let spacing = BenchmarkStyle.replyLineSpacing
+        let iconSize = CGSize(width: BenchmarkStyle.replyIconSize, height: BenchmarkStyle.replyIconSize)
+        let avatar = CGRect(x: padding, y: padding, width: BenchmarkStyle.replyAvatarSize, height: BenchmarkStyle.replyAvatarSize)
+        let left = avatar.maxX + padding
+        let right = width - padding
+
+        func centered(_ size: CGSize, x: CGFloat, top: CGFloat, height: CGFloat) -> CGRect {
+            CGRect(x: x, y: top + (height - size.height) / 2, width: size.width, height: size.height)
+        }
+
+        let name = CGRect(origin: CGPoint(x: left, y: padding), size: singleLineSize(reply.name, font: BenchmarkStyle.replyNameFont))
+        let handleSize = singleLineSize(reply.handle, font: BenchmarkStyle.replyDetailFont)
+        let timeSize = singleLineSize(reply.timeText, font: BenchmarkStyle.replyDetailFont)
+        let bodySize = multilineSize(reply.body, font: BenchmarkStyle.replyBodyFont, width: right - left, maxLines: 0)
+        let body = CGRect(x: left, y: name.maxY + spacing, width: right - left, height: bodySize.height)
+
+        let metricY = body.maxY + spacing
+        let metricHeight = BenchmarkStyle.replyMetricHeight
+        let commentIcon = centered(iconSize, x: left, top: metricY, height: metricHeight)
+        let commentSize = singleLineSize(reply.commentText, font: BenchmarkStyle.footerFont)
+        let comment = centered(commentSize, x: commentIcon.maxX + spacing, top: metricY, height: metricHeight)
+        let likeIcon = centered(iconSize, x: comment.maxX + BenchmarkStyle.replyMetricSpacing, top: metricY, height: metricHeight)
+        let likeSize = singleLineSize(reply.likeText, font: BenchmarkStyle.footerFont)
+
+        return ReplyFrames(
+            container: CGRect(origin: origin, size: CGSize(width: width, height: metricY + metricHeight + padding)),
+            avatar: avatar,
+            name: name,
+            handle: centered(handleSize, x: name.maxX + spacing, top: name.minY, height: name.height),
+            time: centered(timeSize, x: right - timeSize.width, top: name.minY, height: name.height),
+            body: body,
+            commentIcon: commentIcon,
+            comment: comment,
+            likeIcon: likeIcon,
+            like: centered(likeSize, x: likeIcon.maxX + spacing, top: metricY, height: metricHeight)
         )
     }
 
@@ -247,6 +313,7 @@ private final class HitchlessPostCell: UICollectionViewCell {
     private let quoteBodyLabel = UILabel()
     private var footerIconViews: [UIImageView] = []
     private var footerLabels: [UILabel] = []
+    private var replyViews: [HitchlessReplyView] = []
     private let separatorView = UIView()
 
     private var frames: HitchlessPostItem.Frames?
@@ -373,6 +440,15 @@ private final class HitchlessPostCell: UICollectionViewCell {
             lbl.text = BenchmarkStyle.formatCount(counts[index])
         }
 
+        // Every row has the same number of replies, so the views are added once and then reused
+        if replyViews.isEmpty {
+            replyViews = item.replies.map { _ in HitchlessReplyView() }
+            replyViews.forEach(contentView.addSubview)
+        }
+        for (view, reply) in zip(replyViews, item.replies) {
+            view.setReply(reply)
+        }
+
         applyFrames()
     }
 
@@ -408,6 +484,82 @@ private final class HitchlessPostCell: UICollectionViewCell {
             footerLabels[index].frame = CGRect(x: slot.minX + 18, y: slot.minY, width: max(0, slot.width - 20), height: slot.height)
         }
 
+        for (view, replyFrames) in zip(replyViews, frames.replies) {
+            view.setFrames(replyFrames)
+        }
+
         separatorView.frame = frames.separator
+    }
+}
+
+private final class HitchlessReplyView: UIView {
+    private let avatarLabel = UILabel()
+    private let nameLabel = UILabel()
+    private let handleLabel = UILabel()
+    private let timeLabel = UILabel()
+    private let bodyLabel = UILabel()
+    private let commentIconView = UIImageView(image: UIImage(systemName: "bubble.left"))
+    private let commentLabel = UILabel()
+    private let likeIconView = UIImageView(image: UIImage(systemName: "heart"))
+    private let likeLabel = UILabel()
+
+    init() {
+        super.init(frame: .zero)
+        backgroundColor = .secondarySystemBackground
+        layer.cornerRadius = BenchmarkStyle.replyCornerRadius
+        avatarLabel.font = BenchmarkStyle.replyAvatarFont
+        avatarLabel.textColor = .white
+        avatarLabel.textAlignment = .center
+        avatarLabel.layer.cornerRadius = BenchmarkStyle.replyAvatarSize / 2
+        avatarLabel.layer.masksToBounds = true
+        nameLabel.font = BenchmarkStyle.replyNameFont
+        nameLabel.textColor = .label
+        for label in [handleLabel, timeLabel] {
+            label.font = BenchmarkStyle.replyDetailFont
+            label.textColor = .secondaryLabel
+        }
+        bodyLabel.font = BenchmarkStyle.replyBodyFont
+        bodyLabel.textColor = .label
+        bodyLabel.numberOfLines = 0
+        for label in [commentLabel, likeLabel] {
+            label.font = BenchmarkStyle.footerFont
+            label.textColor = .secondaryLabel
+        }
+        for iconView in [commentIconView, likeIconView] {
+            iconView.contentMode = .scaleAspectFit
+            iconView.tintColor = .secondaryLabel
+        }
+        for view in [avatarLabel, nameLabel, handleLabel, timeLabel, bodyLabel, commentIconView, commentLabel, likeIconView, likeLabel] {
+            addSubview(view)
+        }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError()
+    }
+
+    func setReply(_ reply: BenchmarkReply) {
+        avatarLabel.text = reply.initials
+        avatarLabel.backgroundColor = BenchmarkStyle.avatarColors[reply.avatarColorIndex]
+        nameLabel.text = reply.name
+        handleLabel.text = reply.handle
+        timeLabel.text = reply.timeText
+        bodyLabel.text = reply.body
+        commentLabel.text = reply.commentText
+        likeLabel.text = reply.likeText
+    }
+
+    func setFrames(_ frames: HitchlessPostItem.ReplyFrames) {
+        frame = frames.container
+        avatarLabel.frame = frames.avatar
+        nameLabel.frame = frames.name
+        handleLabel.frame = frames.handle
+        timeLabel.frame = frames.time
+        bodyLabel.frame = frames.body
+        commentIconView.frame = frames.commentIcon
+        commentLabel.frame = frames.comment
+        likeIconView.frame = frames.likeIcon
+        likeLabel.frame = frames.like
     }
 }
