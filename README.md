@@ -8,7 +8,7 @@ It is built on `UICollectionView`, works in both UIKit and SwiftUI apps, and let
 
 ![Hitchless scrolls smoothly next to ScrollView + LazyVStack and UICollectionView with CompositionalLayout and FlowLayout, and has the lowest hitch time](docs/hitchless.gif)
 
-<sub>Five flicks on an iPhone 17: the late frames of one measured run, replayed at double speed. Red marks the moments when a frame was late. See [Benchmarks](#benchmarks) for the numbers and conditions.</sub>
+<sub>Six flicks on an iPhone 17: the late frames of one measured run, replayed at 1.5× speed. Red marks the moments when a frame was late. See [Benchmarks](#benchmarks) for the numbers and conditions.</sub>
 
 **Requirements:** iOS 18 or later, Swift 6.2 or later (Xcode 26 or later)
 
@@ -39,28 +39,30 @@ flowchart LR
 
 ## Benchmarks
 
-A social feed, in which every post shows eight replies, was flicked five times, once per second, on an iPhone 17 (iOS 26.0, 120 Hz, Release build) and recorded with the Animation Hitches instrument. The design and data are the same in all four approaches. Each approach was run three times.
+A timeline that mixes posts with polls, league tables, ratings and weather forecasts was flicked six times, once every half second, on an iPhone 17 (iOS 26.0, 120 Hz, Release build) and recorded with the Animation Hitches instrument. A post takes up about 0.4 of the screen. The design and data are the same in all four approaches. Each approach was run three times.
 
-![Benchmark of five flicks on posts with replies](docs/benchmark-results-en.png)
+![Benchmark of six quick flicks through a mixed timeline](docs/benchmark-results-en.png)
 
-![The benchmark cell, and commit and GPU render times](docs/benchmark-analysis-en.png)
+![A post of the benchmark, and commit and GPU render times](docs/benchmark-analysis-en.png)
 
-<sub>* Posts with many lines of text to lay out make the difference easy to see. With plain posts the gaps were smaller, and LazyVStack was about as smooth as Hitchless. Numbers also vary from session to session.</sub>
+<sub>* Complex posts and quick, repeated flicks make the difference easy to see. With plain posts or fewer flicks the gaps were smaller, and LazyVStack was about as smooth as Hitchless. Numbers also vary from session to session.</sub>
 
 <details>
 <summary>Numbers and conditions</summary>
 
 | Approach | Average (ms/s) | P90 (ms/s) | P99 (ms/s) | Longest hitch (ms) | Average fps |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| **Hitchless** | **6.1** | **16.7** | **33.3** | **8.33** | **116.7** |
-| UICollectionView + FlowLayout | 18.3 | 33.3 | 41.7 | 8.34 | 114.5 |
-| UICollectionView + CompositionalLayout | 33.9 | 50.0 | 125.0 | 33.34 | 114.4 |
-| ScrollView + LazyVStack | 83.9 | 116.7 | 183.4 | 16.67 | 107.1 |
+| **Hitchless** | **7.4** | **16.7** | **23.2** | **8.34** | **117.6** |
+| UICollectionView + FlowLayout | 12.5 | 16.7 | 41.7 | 16.67 | 115.1 |
+| UICollectionView + CompositionalLayout | 19.9 | 25.0 | 43.1 | 16.67 | 114.5 |
+| ScrollView + LazyVStack | 151.6 | 251.7 | 355.6 | 37.51 | 100.2 |
 
 - The first three number columns are hitch time ratios: milliseconds of hitching per second of scrolling. Lower is better.
-- The benchmark app produces the touches itself, so every run gets the same flicks: 330 pt in 0.03 seconds. The list then moved at 8,083 to 10,071 pt/s on average, depending on the approach.
-- Each run starts from a standstill at the top of the list, and the five seconds of flicking are measured. The four approaches took turns for three rounds, and the thermal state was `Nominal` in all twelve runs. One Hitchless recording was incomplete and was repeated right away.
-- Average fps comes from `displayed-surfaces-interval`. P90 and P99 come from a one-second window moved in 50 ms steps (about 240 samples per approach).
+- The benchmark app produces the touches itself, so every run gets the same flicks: 330 pt in 0.03 seconds. When flicks follow each other quickly, iOS speeds the list up from about the fourth one on. On average, the list moved at 15,363 to 15,489 pt/s, depending on the approach.
+- Each run starts from a standstill at the top of the list, and the three seconds of flicking are measured. One launch of the app runs all four approaches, after a warm-up run that is not counted. There were three launches, each in a different order, and the thermal state was `Nominal` in all of them.
+- Hitchless ran with a `preparationDistance` of 20,000 pt. With the default of 4,200 pt, the last of these flicks can catch up with the end of the prepared rows.
+- The gap between Hitchless and FlowLayout is small: single runs came to 5.6–8.3 ms/s and 8.3–16.7 ms/s.
+- Average fps comes from `displayed-surfaces-interval`. P90 and P99 come from a one-second window moved in 50 ms steps (123 samples per approach).
 - FlowLayout was given exact row heights, measured for all 600 rows before scrolling started. That time is not part of the result. Its cell is the same Auto Layout cell as in the CompositionalLayout version.
 
 </details>
@@ -69,13 +71,13 @@ A social feed, in which every post shows eight replies, was flicked five times, 
 <summary>Run it on your own device</summary>
 
 1. Open `Benchmark/Benchmark.xcodeproj`, choose your team and a bundle identifier of your own, and run the app once on an unlocked iPhone with Low Power Mode off.
-2. Record the four approaches, three times each, and print the table:
+2. Record three launches with all four approaches, and print the table:
 
 ```sh
 python3 Benchmark/benchmark.py --device <UDID> --bundle-id <your bundle identifier>
 ```
 
-Use `--replies 0` for plain posts and `--flick-duration 0.1` for gentler flicks. The benchmark app creates its touches with private API, so do not copy that part into an app you ship. Hitchless itself uses no private API.
+Use `--flick-interval 1` for one flick per second and `--flick-duration 0.1` for gentler flicks. The benchmark app creates its touches with private API, so do not copy that part into an app you ship. Hitchless itself uses no private API.
 
 </details>
 

@@ -8,7 +8,7 @@ Hitchless は、長く複雑な一覧でも滑らかにスクロールできる 
 
 ![Hitchless と ScrollView + LazyVStack、UICollectionView（CompositionalLayout と FlowLayout）のスクロール比較。Hitchless の引っかかりが最も少ない](docs/hitchless.gif)
 
-<sub>iPhone 17 で 5 回弾いた計測 1 回分の引っかかりを、2 倍の速さで再現しています。赤い印は、フレームが間に合わなかった瞬間です。数値と条件は[パフォーマンス](#パフォーマンス)をご覧ください。</sub>
+<sub>iPhone 17 で 6 回弾いた計測 1 回分の引っかかりを、1.5 倍の速さで再現しています。赤い印は、フレームが間に合わなかった瞬間です。数値と条件は[パフォーマンス](#パフォーマンス)をご覧ください。</sub>
 
 - iOS 18 以上
 - Swift 6.2 以上（Xcode 26 以上）
@@ -40,28 +40,30 @@ flowchart LR
 
 ## パフォーマンス
 
-どの投稿にも返信が 8 件付いた SNS 風の一覧を、実機の iPhone 17（iOS 26.0 / 120 Hz / Release ビルド）で 1 秒に 1 回、5 回弾き、Instruments の Animation Hitches で記録しました。デザインとデータは 4 方式で共通です。計測は方式ごとに 3 回です。
+投票、順位表、お店の評価、天気予報の付いた投稿が混ざる SNS 風の一覧を、実機の iPhone 17（iOS 26.0 / 120 Hz / Release ビルド）で 0.5 秒に 1 回、6 回弾き、Instruments の Animation Hitches で記録しました。1 件の投稿の高さは画面の約 0.4 倍です。デザインとデータは 4 方式で共通です。計測は方式ごとに 3 回です。
 
-![返信付きの投稿を 5 回弾いたときの比較](docs/benchmark-results.png)
+![いろいろな投稿が混ざった一覧を 6 回弾いたときの比較](docs/benchmark-results.png)
 
-![計測セルと Commit / GPU Render 内訳](docs/benchmark-analysis.png)
+![計測した投稿と Commit / GPU Render 内訳](docs/benchmark-analysis.png)
 
-<sub>※ 配置を計算する文章が多く、差の出やすい条件です。返信のない投稿では差が縮まり、LazyVStack は Hitchless と同じくらい滑らかでした。数値は計測日によっても変わります。</sub>
+<sub>※ 複雑な投稿を続けて速く弾く、差の出やすい条件です。シンプルな投稿や、弾く回数が少ないときは差が縮まり、LazyVStack は Hitchless と同じくらい滑らかでした。数値は計測日によっても変わります。</sub>
 
 <details>
 <summary>詳細数値と計測条件</summary>
 
 | 方式 | 平均 (ms/s) | P90 (ms/s) | P99 (ms/s) | 最長のヒッチ (ms) | 平均 FPS |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| **Hitchless** | **6.1** | **16.7** | **33.3** | **8.33** | **116.7** |
-| UICollectionView + FlowLayout | 18.3 | 33.3 | 41.7 | 8.34 | 114.5 |
-| UICollectionView + CompositionalLayout | 33.9 | 50.0 | 125.0 | 33.34 | 114.4 |
-| ScrollView + LazyVStack | 83.9 | 116.7 | 183.4 | 16.67 | 107.1 |
+| **Hitchless** | **7.4** | **16.7** | **23.2** | **8.34** | **117.6** |
+| UICollectionView + FlowLayout | 12.5 | 16.7 | 41.7 | 16.67 | 115.1 |
+| UICollectionView + CompositionalLayout | 19.9 | 25.0 | 43.1 | 16.67 | 114.5 |
+| ScrollView + LazyVStack | 151.6 | 251.7 | 355.6 | 37.51 | 100.2 |
 
 - 平均・P90・P99 は、スクロール 1 秒あたりに引っかかった時間（Hitch Time Ratio）です。小さいほど滑らかです。
-- 指の操作は計測用アプリが再現するため、毎回同じです。1 回のフリックで、330 pt を 0.03 秒で動かします。一覧が動いた速さは、方式によって平均 8,083〜10,071 pt/s でした。
-- 各回とも、一覧の先頭で止まった状態から弾き始め、5 回弾く 5 秒間を計測しました。4 方式を交互に 3 ラウンド実行し、全 12 回とも Thermal State は `Nominal` でした。Hitchless の 1 回は記録が不完全だったため、その場で撮り直しています。
-- 平均 FPS は `displayed-surfaces-interval` から、P90 と P99 は 1 秒の区間を 50 ms ずつずらした集計（方式ごとに約 240 サンプル）から算出しました。
+- 指の操作は計測用アプリが再現するため、毎回同じです。1 回のフリックで、330 pt を 0.03 秒で動かします。続けて速く弾くと、iOS は 4 回目あたりから一覧を加速させます。一覧が動いた速さは、方式によって平均 15,363〜15,489 pt/s でした。
+- 各回とも、一覧の先頭で止まった状態から弾き始め、6 回弾く 3 秒間を計測しました。アプリを 1 回起動するごとに、集計に含めない準備の 1 回と、4 方式を 1 回ずつ実行しています。起動は 3 回で、方式の順番は毎回変えました。3 回とも Thermal State は `Nominal` でした。
+- Hitchless の `preparationDistance` は 20,000 pt にしています。既定の 4,200 pt では、最後のほうのフリックが、準備の終わった行の端に追いつくことがあります。
+- Hitchless と FlowLayout の差は小さめです。1 回ごとの値は、Hitchless が 5.6〜8.3 ms/s、FlowLayout が 8.3〜16.7 ms/s でした。
+- 平均 FPS は `displayed-surfaces-interval` から、P90 と P99 は 1 秒の区間を 50 ms ずつずらした集計（方式ごとに 123 サンプル）から算出しました。
 - FlowLayout には、スクロール開始前に全 600 行を計測した正確な高さを渡しています。この計測時間は結果に含みません。セルは CompositionalLayout と同じ Auto Layout のセルです。
 
 </details>
@@ -70,13 +72,13 @@ flowchart LR
 <summary>手元の実機で計測する</summary>
 
 1. `Benchmark/Benchmark.xcodeproj` を開き、チームと自分用の Bundle Identifier を設定します。ロックを解除し、低電力モードをオフにした iPhone で、アプリを一度実行します。
-2. 次のコマンドで 4 方式を 3 回ずつ記録し、結果の表を出力します。
+2. 次のコマンドで、4 方式を続けて実行する起動を 3 回記録し、結果の表を出力します。
 
 ```sh
 python3 Benchmark/benchmark.py --device <UDID> --bundle-id <Bundle Identifier>
 ```
 
-`--replies 0` で返信のない投稿、`--flick-duration 0.1` でゆっくりしたフリックになります。計測用アプリは指の操作の再現に非公開 API を使っているため、その部分を配布するアプリに使わないでください。Hitchless 本体は非公開 API を使っていません。
+`--flick-interval 1` で 1 秒に 1 回、`--flick-duration 0.1` でゆっくりしたフリックになります。計測用アプリは指の操作の再現に非公開 API を使っているため、その部分を配布するアプリに使わないでください。Hitchless 本体は非公開 API を使っていません。
 
 </details>
 

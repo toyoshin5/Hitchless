@@ -22,21 +22,24 @@ MODES = {
     "swiftui": "ScrollView + LazyVStack",
     "compositional": "UICollectionView + CompositionalLayout",
 }
-TIME_LIMIT = 16
 ATTEMPTS = 3
+# Between two approaches the app waits for the list to settle and rests
+SECONDS_BETWEEN_RUNS = 4.2
 
 
 # Recording
 
 
-def record(device: str, bundle_id: str, mode: str, trace: Path, app_arguments: list[str]) -> None:
+def record(device: str, bundle_id: str, modes: list[str], trace: Path, app_arguments: list[str], seconds: float) -> None:
+    """Records one launch, in which the app shows the approaches one after another."""
     if trace.exists():
         shutil.rmtree(trace)
+    time_limit = math.ceil(6 + len(modes) * (seconds + SECONDS_BETWEEN_RUNS))
     process = subprocess.Popen(
         ["xcrun", "xctrace", "record", "--instrument", "Hitches", "--instrument", "Display",
          "--instrument", "Thermal State", "--device", device,
-         "--time-limit", f"{TIME_LIMIT}s", "--output", str(trace), "--launch", "--", bundle_id,
-         "--mode", mode, *app_arguments],
+         "--time-limit", f"{time_limit}s", "--output", str(trace), "--launch", "--", bundle_id,
+         "--modes", ",".join(modes), *app_arguments],
         stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
     )
     lines = []
@@ -49,13 +52,13 @@ def record(device: str, bundle_id: str, mode: str, trace: Path, app_arguments: l
             break
     else:
         raise SystemExit("Recording failed:\n" + "".join(lines[-5:]))
+    runs = trace.with_suffix(".json")
     copied = subprocess.run(
         ["xcrun", "devicectl", "device", "copy", "from", "--device", device, "--domain-type", "appDataContainer",
-         "--domain-identifier", bundle_id, "--source", "Documents/interval.json",
-         "--destination", str(trace.with_suffix(".json"))],
+         "--domain-identifier", bundle_id, "--source", "Documents/runs.json", "--destination", str(runs)],
         capture_output=True, text=True,
     )
-    if copied.returncode:
+    if copied.returncode or len(json.loads(runs.read_text())) < len(modes):
         raise SystemExit("The app did not finish scrolling. Was the device unlocked?\n" + copied.stderr)
 
 
@@ -85,50 +88,48 @@ class IncompleteTrace(Exception):
     pass
 
 
-def measured_interval(trace: Path) -> tuple[float, float, float]:
-    """When the measured part starts and ends, in seconds from the start of the trace, and the distance scrolled."""
-    started = export(trace, "--toc").findtext(".//summary/start-date")
-    offset = datetime.datetime.fromisoformat(started.strip()).timestamp()
-    interval = json.loads(trace.with_suffix(".json").read_text())
-    return interval["start"] - offset, interval["end"] - offset, interval["distance"]
-
-
-def analyze(trace: Path) -> dict:
+def analyze(trace: Path) -> list[dict]:
+    """The measured runs of a trace. The first run is left out, because it includes the start of the app."""
     with ThreadPoolExecutor() as pool:
-        interval = pool.submit(measured_interval, trace)
+        contents = pool.submit(export, trace, "--toc")
         hitch_rows = pool.submit(table, trace, "hitches")
         surface_rows = pool.submit(table, trace, "displayed-surfaces-interval")
         thermal_rows = pool.submit(table, trace, "device-thermal-state-intervals")
-        start, end, distance = interval.result()
+        trace_start = datetime.datetime.fromisoformat(contents.result().findtext(".//summary/start-date").strip()).timestamp()
+    hitches = [(float(row["start-time"].text) / 1e9, float(row["duration"].text) / 1e6) for row in hitch_rows.result()]
+    frames = [float(row["start-time"].text) / 1e9 for row in surface_rows.result()]
+    thermal = {row["thermal-state"].get("fmt") for row in thermal_rows.result() if "thermal-state" in row}
 
-    def started_in_interval(rows: list[dict]) -> list[tuple[float, dict]]:
-        timed = [(float(row["start-time"].text) / 1e9, row) for row in rows]
-        return [(at, row) for at, row in timed if start <= at <= end]
+    runs = []
+    for run in json.loads(trace.with_suffix(".json").read_text())[1:]:
+        measurement = run["measurement"]
+        # In seconds from the start of the trace
+        start, end = measurement["start"] - trace_start, measurement["end"] - trace_start
+        frame_count = sum(start <= at <= end for at in frames)
+        # xctrace sometimes saves a trace without the scrolling, which would count as a run without hitches
+        if frame_count < (end - start) * 30:
+            raise IncompleteTrace(f"{trace.name} has only {frame_count} frames of a run, so it is incomplete.")
+        # Hitch time in every one-second window, moved in 50 ms steps
+        windows = []
+        at = start
+        while at + 1 <= end + 1e-6:
+            windows.append(sum(length for begin, length in hitches if at <= begin < at + 1))
+            at += 0.05
+        runs.append({
+            "mode": run["mode"],
+            "seconds": end - start,
+            "distance": measurement["distance"],
+            "hitches": [length for at, length in hitches if start <= at <= end],
+            "windows": windows,
+            "frames": frame_count,
+            "thermal": thermal,
+        })
+    return runs
 
-    hitches = [(at, float(row["duration"].text) / 1e6) for at, row in started_in_interval(hitch_rows.result())]
-    frames = len(started_in_interval(surface_rows.result()))
-    # xctrace sometimes saves a trace without the scrolling, which would count as a run without hitches
-    if frames < (end - start) * 30:
-        raise IncompleteTrace(f"{trace.name} has only {frames} frames, so it is incomplete.")
-    # Hitch time in every one-second window, moved in 50 ms steps
-    windows = []
-    at = start
-    while at + 1 <= end + 1e-6:
-        windows.append(sum(length for begin, length in hitches if at <= begin < at + 1))
-        at += 0.05
-    return {
-        "seconds": end - start,
-        "distance": distance,
-        "hitches": [length for _, length in hitches],
-        "windows": windows,
-        "frames": frames,
-        "thermal": {row["thermal-state"].get("fmt") for row in thermal_rows.result() if "thermal-state" in row},
-    }
 
-
-def record_complete(device: str, bundle_id: str, mode: str, trace: Path, app_arguments: list[str]) -> None:
+def record_complete(device: str, bundle_id: str, modes: list[str], trace: Path, app_arguments: list[str], seconds: float) -> None:
     for _ in range(ATTEMPTS):
-        record(device, bundle_id, mode, trace, app_arguments)
+        record(device, bundle_id, modes, trace, app_arguments, seconds)
         try:
             analyze(trace)
             return
@@ -147,18 +148,18 @@ def percentile(values: list[float], fraction: float) -> float:
 def print_table(directory: Path) -> None:
     print("| Approach | Average (ms/s) | P90 (ms/s) | P99 (ms/s) | Longest hitch (ms) | Average fps | Scroll speed (pt/s) |")
     print("| --- | ---: | ---: | ---: | ---: | ---: | ---: |")
-    thermal = set()
+    all_runs = [run for trace in sorted(directory.glob("round*.trace")) for run in analyze(trace)]
     for mode, name in MODES.items():
-        runs = [analyze(trace) for trace in sorted(directory.glob(f"{mode}_run*.trace"))]
+        runs = [run for run in all_runs if run["mode"] == mode]
         if not runs:
             continue
         seconds = sum(run["seconds"] for run in runs)
         hitches = [length for run in runs for length in run["hitches"]]
         windows = [rate for run in runs for rate in run["windows"]]
-        thermal.update(*(run["thermal"] for run in runs))
         print(f"| {name} | {sum(hitches) / seconds:.1f} | {percentile(windows, 0.9):.1f} | {percentile(windows, 0.99):.1f} "
               f"| {max(hitches, default=0):.2f} | {sum(run['frames'] for run in runs) / seconds:.1f} "
               f"| {sum(run['distance'] for run in runs) / seconds:,.0f} |", flush=True)
+    thermal = set().union(*(run["thermal"] for run in all_runs))
     print("\nThermal state:", ", ".join(sorted(thermal)) or "unknown")
 
 
@@ -169,7 +170,8 @@ def main() -> None:
     parser.add_argument("--rounds", type=int, default=3, help="runs per approach (default: 3)")
     parser.add_argument("--output", type=Path, default=Path(__file__).parent / "results", help="where to save the traces")
     parser.add_argument("--analyze", type=Path, metavar="DIRECTORY", help="skip recording and read the traces in a directory")
-    parser.add_argument("--replies", type=int, default=8, help="replies under every post, 0 for plain posts (default: 8)")
+    parser.add_argument("--flicks", type=int, default=6, help="flicks per run (default: 6)")
+    parser.add_argument("--flick-interval", type=float, default=0.5, help="seconds from one flick to the next (default: 0.5)")
     parser.add_argument("--flick-duration", type=float, default=0.03, help="seconds the finger takes for 330 pt (default: 0.03)")
     options = parser.parse_args()
     if options.analyze:
@@ -179,14 +181,17 @@ def main() -> None:
         parser.error("--device and --bundle-id are required to record")
 
     options.output.mkdir(parents=True, exist_ok=True)
-    app_arguments = ["--replies", str(options.replies), "--flick-duration", str(options.flick_duration)]
+    app_arguments = ["--flicks", str(options.flicks), "--flick-interval", str(options.flick_interval),
+                     "--flick-duration", str(options.flick_duration)]
     modes = list(MODES)
-    for number in range(options.rounds):
+    for index in range(options.rounds):
         # Change the order every round, so that no approach always runs on a warmer device
-        for mode in modes[number % len(modes):] + modes[:number % len(modes)]:
-            print(f"Round {number + 1}: {MODES[mode]}", flush=True)
-            record_complete(options.device, options.bundle_id, mode, options.output / f"{mode}_run{number + 1}.trace", app_arguments)
-            time.sleep(3)
+        order = modes[index % len(modes):] + modes[:index % len(modes)]
+        print(f"Round {index + 1}: {', '.join(MODES[mode] for mode in order)}", flush=True)
+        # The first run is not counted
+        record_complete(options.device, options.bundle_id, order[-1:] + order, options.output / f"round{index + 1}.trace",
+                        app_arguments, options.flicks * options.flick_interval)
+        time.sleep(3)
     print_table(options.output)
 
 
