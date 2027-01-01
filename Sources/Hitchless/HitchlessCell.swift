@@ -38,7 +38,7 @@ open class HitchlessCell<Item: HitchlessItem>: UICollectionViewCell {
 }
 
 extension UICollectionViewLayoutAttributes {
-    /// The height a cell needs. A row of `HitchlessListCollectionView` that shrank or stretched keeps its size.
+    /// The height a cell needs. A row of `HitchlessListCollectionViewLayout` that shrank or stretched keeps its size.
     func withFullHeight(_ height: CGFloat?) -> UICollectionViewLayoutAttributes {
         let stretch = (self as? HitchlessListLayoutAttributes)?.stretch ?? 0
         if let height, abs(size.height - stretch - height) > 0.1 {

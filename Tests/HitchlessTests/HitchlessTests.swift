@@ -50,13 +50,14 @@ struct HitchlessTests {
         }
     }
 
-    private typealias Sticky = HitchlessListCollectionView.Sticky
+    private typealias Sticky = HitchlessListCollectionViewLayout.Sticky
     private typealias Row = (item: AnyHitchlessItem, sticky: Sticky)
 
     @MainActor
-    private final class Screen<List: UICollectionView> {
+    private final class Screen<Layout: UICollectionViewLayout> {
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 600))
-        let list: List
+        let layout: Layout
+        let list: UICollectionView
         let dataSource: HitchlessDataSource<Int>
         let controller = UIViewController()
         /// The view of the SwiftUI row.
@@ -67,12 +68,15 @@ struct HitchlessTests {
             controller.children.compactMap(\.view)
         }
 
-        init(_ list: List, usesConstraints: Bool = false) {
-            self.list = list
+        init(_ layout: Layout, usesConstraints: Bool = false) {
+            self.layout = layout
+            list = UICollectionView(frame: .zero, collectionViewLayout: layout)
             dataSource = HitchlessDataSource(collectionView: list)
             dataSource.register(ItemCell.self)
             dataSource.register(UICollectionView.CellRegistration<NoteCell, Note> { cell, _, note in cell.show(note) })
             dataSource.register(Header.self, in: controller) { [weak self] _ in self?.header }
+            // A list too short to scroll gets no insets for the safe area.
+            list.alwaysBounceVertical = true
             list.contentInsetAdjustmentBehavior = .never
             window.rootViewController = controller
             controller.view.addSubview(list)
@@ -131,21 +135,21 @@ struct HitchlessTests {
         }
     }
 
-    private func makeListScreen(usesConstraints: Bool = false) -> Screen<HitchlessListCollectionView> {
-        Screen(HitchlessListCollectionView(), usesConstraints: usesConstraints)
+    private func makeListScreen(usesConstraints: Bool = false) -> Screen<HitchlessListCollectionViewLayout> {
+        Screen(HitchlessListCollectionViewLayout(), usesConstraints: usesConstraints)
     }
 
-    private func makeScreen(_ section: NSCollectionLayoutSection) -> Screen<UICollectionView> {
-        Screen(UICollectionView(frame: .zero, collectionViewLayout: UICollectionViewCompositionalLayout(section: section)))
+    private func makeScreen(_ section: NSCollectionLayoutSection) -> Screen<UICollectionViewCompositionalLayout> {
+        Screen(UICollectionViewCompositionalLayout(section: section))
     }
 
     /// The places of the visible sticky rows, measured from the top of the screen.
     private func stickyFrames(
-        _ rows: [Row], offset: CGFloat, style: HitchlessListCollectionView.StickyStyle
+        _ rows: [Row], offset: CGFloat, style: HitchlessListCollectionViewLayout.StickyStyle
     ) async -> [CGRect] {
         let screen = makeListScreen()
-        screen.list.stickyStyle = style
-        screen.list.stickyProvider = { item in rows.first { $0.item == item }?.sticky ?? .none }
+        screen.layout.stickyStyle = style
+        screen.layout.stickyProvider = { item in rows.first { $0.item == item }?.sticky ?? .none }
         await screen.show(rows.map(\.item))
         await screen.scroll(to: offset)
         // UIKit may keep cells that left the screen, so look only at visible rows.
@@ -154,7 +158,7 @@ struct HitchlessTests {
         }
     }
 
-    private func stickyMinYs(offset: CGFloat, style: HitchlessListCollectionView.StickyStyle) async -> [CGFloat] {
+    private func stickyMinYs(offset: CGFloat, style: HitchlessListCollectionViewLayout.StickyStyle) async -> [CGFloat] {
         let rows = (0..<30).map { row($0, sticky: [2, 5].contains($0) ? .fixed : .none) }
         return await stickyFrames(rows, offset: offset, style: style).map(\.minY)
     }
@@ -176,7 +180,7 @@ struct HitchlessTests {
     @Test("The initial row opens at the top and stays there when rows are added above", arguments: [false, true])
     func initialRowIsShownAtTop(usesConstraints: Bool) async {
         let screen = makeListScreen(usesConstraints: usesConstraints)
-        screen.list.initialItem = item(7)
+        screen.layout.initialItem = item(7)
         await screen.show(items(5..<10))
         #expect(screen.list.contentOffset.y == 200)
 
@@ -218,16 +222,22 @@ struct HitchlessTests {
 
         await screen.show(items(0..<25))
         #expect(screen.list.contentOffset.y == 830)
+
+        // The same while the change is animated.
+        var snapshot = screen.dataSource.snapshot()
+        snapshot.insertItems([item(40), item(41, height: 170), item(42)], beforeItem: item(2))
+        await screen.dataSource.apply(snapshot, animatingDifferences: true)
+        #expect(screen.list.cellForItem(at: [0, 11])?.frame.minY == screen.list.contentOffset.y - 30)
     }
 
     @Test("A pinned sticky row stays stuck when the rows below are replaced, until the app scrolls elsewhere")
     func pinnedStickyRowStaysWhenListIsReplaced() async {
         let screen = makeListScreen()
-        screen.list.stickyProvider = { $0.content is Header ? .fixed : .none }
+        screen.layout.stickyProvider = { $0.content is Header ? .fixed : .none }
         let top = items(0..<2) + [header]
         await screen.show(top + items(3..<30))
         await screen.scroll(to: 1000)
-        screen.list.pinItem { $0.content is Header }
+        screen.layout.pinItem { $0.content is Header }
 
         await screen.show(top + items(14..<40))
         #expect(screen.list.contentOffset.y == 200)
@@ -279,7 +289,7 @@ struct HitchlessTests {
 
         let screen = makeListScreen()
         let rows = makeRows(minimumHeight: 80)
-        screen.list.stickyProvider = { item in rows.first { $0.item == item }?.sticky ?? .none }
+        screen.layout.stickyProvider = { item in rows.first { $0.item == item }?.sticky ?? .none }
         await screen.show(rows.map(\.item))
         #expect(screen.list.contentSize.height == 720)
     }
@@ -288,7 +298,7 @@ struct HitchlessTests {
     func stickyRowsFollowSnapshots() async {
         let screen = makeListScreen()
         var sticky = Sticky.none
-        screen.list.stickyProvider = { [first = item(0)] in $0 == first ? sticky : .none }
+        screen.layout.stickyProvider = { [first = item(0)] in $0 == first ? sticky : .none }
         await screen.show(items(0..<30))
         await screen.scroll(to: 50)
         sticky = .fixed
@@ -299,11 +309,22 @@ struct HitchlessTests {
     @Test("The initial row stays in place when the keyboard inset comes and goes, even with few rows")
     func initialRowStaysWhenBottomInsetChanges() async {
         let screen = makeListScreen()
-        screen.list.initialItem = item(2)
+        screen.layout.initialItem = item(2)
         await screen.show(items(0..<4))
 
         for inset in [300, 0] as [CGFloat] {
             screen.list.contentInset.bottom = inset
+            screen.list.layoutIfNeeded()
+            #expect(screen.list.contentOffset.y == 200)
+        }
+        // The same when the keyboard makes the list itself shorter.
+        for (height, usesFrame) in [(300, true), (600, true), (300, false), (600, false)] as [(CGFloat, Bool)] {
+            if usesFrame {
+                screen.list.frame.size.height = height
+            } else {
+                screen.list.bounds.size.height = height
+                screen.list.center.y = height / 2
+            }
             screen.list.layoutIfNeeded()
             #expect(screen.list.contentOffset.y == 200)
         }
@@ -322,7 +343,7 @@ struct HitchlessTests {
         let inset = screen.list.adjustedContentInset
         #expect(inset.top == screen.list.safeAreaInsets.top && inset.top >= 50)
         #expect(screen.list.contentSize.width + inset.left + inset.right == 400)
-        #expect(screen.list.rowWidth == 340)
+        #expect(screen.layout.rowWidth == 340)
         // Rows start 30 points from the left edge of the screen.
         #expect(screen.list.cellForItem(at: [0, 0])?.convert(CGPoint.zero, to: screen.controller.view).x == 30)
     }
@@ -338,8 +359,9 @@ struct HitchlessTests {
             screen.list.frame.size.width = width
             screen.list.contentInset.left = left
             screen.list.contentInset.right = right
+            screen.layout.invalidateLayout()
             screen.list.layoutIfNeeded()
-            #expect(screen.list.rowWidth == width - left - right)
+            #expect(screen.layout.rowWidth == width - left - right)
             #expect(screen.list.contentOffset == CGPoint(x: -left, y: 500))
             #expect(screen.list.cellForItem(at: [0, 7])?.frame.minX == 0)
             #expect(screen.list.contentSize.width + left + right == width)
@@ -408,7 +430,7 @@ struct HitchlessTests {
         await screen.show(notes + items(0..<20))
         #expect(screen.frame(ofRow: 1) == CGRect(x: 0, y: 300, width: 400, height: 300))
 
-        screen.list.initialItem = item(5)
+        screen.layout.initialItem = item(5)
         await screen.show(items(0..<20))
         await screen.show([])
         await screen.show(notes + items(0..<20))

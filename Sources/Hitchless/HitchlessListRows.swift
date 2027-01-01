@@ -1,9 +1,9 @@
 import UIKit
 
-/// The rows of `HitchlessListCollectionView` and their places at one moment. Only calculates, and knows no views.
+/// The rows of `HitchlessListCollectionViewLayout` and their places at one moment. Only calculates, and knows no views.
 struct HitchlessListRows {
-    typealias Sticky = HitchlessListCollectionView.Sticky
-    typealias StickyStyle = HitchlessListCollectionView.StickyStyle
+    typealias Sticky = HitchlessListCollectionViewLayout.Sticky
+    typealias StickyStyle = HitchlessListCollectionViewLayout.StickyStyle
 
     struct Row {
         let item: AnyHitchlessItem

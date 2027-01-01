@@ -196,7 +196,7 @@ final class HitchlessHostingController: UIHostingController<AnyView> {
     }
 }
 
-/// How far the height of a flexible row in `HitchlessListCollectionView` differs from its normal height.
+/// How far the height of a flexible row in `HitchlessListCollectionViewLayout` differs from its normal height.
 /// Read it inside a SwiftUI row with `@Environment(HitchlessRowStretch.self)` to adjust the look.
 @Observable
 public final class HitchlessRowStretch {

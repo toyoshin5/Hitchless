@@ -2,29 +2,31 @@ import SwiftUI
 import UIKit
 
 /// A diffable data source that calculates the layout of the next cells in the background.
-/// Works with an ordinary `UICollectionView` in any of Apple's layouts, and with `HitchlessListCollectionView`.
+/// Works with any of Apple's layouts, and with `HitchlessListCollectionViewLayout`.
 public final class HitchlessDataSource<Section: Hashable & Sendable>:
     UICollectionViewDiffableDataSource<Section, AnyHitchlessItem>, HitchlessListSource {
     private let cells: CellFactory
     let cache: FramesCache
     private let hostings = HostingCells()
-    /// `nil` when the app uses another collection view.
-    private weak var list: HitchlessListCollectionView?
+    private weak var collectionView: UICollectionView?
+    /// `nil` when the app uses another layout.
+    private var listLayout: HitchlessListCollectionViewLayout? {
+        collectionView?.collectionViewLayout as? HitchlessListCollectionViewLayout
+    }
 
     public init(collectionView: UICollectionView) {
         let cells = CellFactory()
         let cache = FramesCache(collectionView: collectionView)
         self.cells = cells
         self.cache = cache
-        list = collectionView as? HitchlessListCollectionView
+        self.collectionView = collectionView
         super.init(collectionView: collectionView) { collectionView, indexPath, item in
             cache.calculateInBackground()
             return cells.makeCell(for: item, at: indexPath, in: collectionView)
         }
         cache.itemAt = { [weak self] in self?.itemIdentifier(for: $0) }
-        list?.listLayout.source = self
-        cache.onFinish = { [weak list] in list?.listLayout.heightsChanged() }
-        hostings.onHeightChange = { [weak list] in list?.listLayout.heightsChanged(of: $0) }
+        cache.onFinish = { [weak self] in self?.listLayout?.heightsChanged() }
+        hostings.onHeightChange = { [weak self] in self?.listLayout?.heightsChanged(of: $0) }
     }
 
     // MARK: - Cells
@@ -89,16 +91,17 @@ public final class HitchlessDataSource<Section: Hashable & Sendable>:
     override public func apply(
         _ snapshot: HitchlessSnapshot<Section>, animatingDifferences: Bool = true, completion: (() -> Void)? = nil
     ) {
+        let list = listLayout == nil ? nil : collectionView
         // Rows keep their place on screen, so the places before the change have to be up to date.
         list?.layoutIfNeeded()
-        list?.listLayout.needsItems = true
+        listLayout?.needsItems = true
         super.apply(reconfiguringChanges(in: snapshot), animatingDifferences: animatingDifferences) { [hostings] in
             hostings.cleanUpRemoved()
             completion?()
         }
-        if let layout = list?.listLayout, layout.needsItems {
+        if let listLayout, listLayout.needsItems {
             // UIKit does not ask the layout again when only the content of rows changed.
-            layout.invalidateLayout()
+            listLayout.invalidateLayout()
         }
         if !animatingDifferences {
             list?.layoutIfNeeded()

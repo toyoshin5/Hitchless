@@ -10,15 +10,16 @@ final class StickyViewController: UIViewController {
         var id: Self { self }
     }
 
-    private lazy var list = HitchlessListCollectionView(frame: view.bounds)
+    private let layout = HitchlessListCollectionViewLayout()
+    private lazy var list = UICollectionView(frame: view.bounds, collectionViewLayout: layout)
     private lazy var dataSource = HitchlessDataSource<Int>(collectionView: list)
     private var showsOnlyShortNotes = false
 
     override func viewDidLoad() {
         super.viewDidLoad()
         list.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        list.stickyStyle = .stacked
-        list.stickyProvider = { item in
+        layout.stickyStyle = .stacked
+        layout.stickyProvider = { item in
             switch item.content as? Header {
             case .banner: .flexible(minimumHeight: 60)
             case .tabs: .fixed
@@ -39,7 +40,7 @@ final class StickyViewController: UIViewController {
     private func filter(onlyShort: Bool) {
         showsOnlyShortNotes = onlyShort
         // Keep the tabs in place while the notes below them are replaced
-        list.pinItem { $0 == AnyHitchlessItem(Header.tabs) }
+        layout.pinItem { $0 == AnyHitchlessItem(Header.tabs) }
         showRows()
     }
 
