@@ -1,9 +1,8 @@
 import Hitchless
 import UIKit
 
-final class NoteCell: UICollectionViewCell {
+final class NoteCell: HitchlessCell<Note> {
     private let label = UILabel()
-    private var frames: Note.Frames?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -16,15 +15,9 @@ final class NoteCell: UICollectionViewCell {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    func show(_ note: HitchlessPreparedItem<Note>) {
-        label.text = note.item.text
-        label.font = note.frames.font
-        frames = note.frames
-        setNeedsLayout()
-    }
-
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        label.frame = frames?.text ?? .zero
+    override func show(_ note: Note, frames: Note.Frames) {
+        label.text = note.text
+        label.font = frames.font
+        label.frame = frames.text
     }
 }

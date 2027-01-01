@@ -1,8 +1,8 @@
 // swift-tools-version: 6.2
 import PackageDescription
 
-// A vertical list that calculates row layout on a background thread, so that scrolling only has to place rows.
-// Depends only on UIKit and SwiftUI. The app decides what the rows are.
+// A data source for UICollectionView that calculates the layout inside cells on a background thread,
+// so that scrolling only has to place views. Depends only on UIKit and SwiftUI.
 let package = Package(
     name: "Hitchless",
     platforms: [

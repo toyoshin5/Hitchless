@@ -12,6 +12,10 @@ struct HitchlessExampleApp: App {
                     Screen { NotesNavigationController() }
                         .ignoresSafeArea()
                 }
+                Tab("Layouts", systemImage: "square.grid.2x2") {
+                    Screen { LayoutsViewController() }
+                        .ignoresSafeArea()
+                }
                 Tab("Sticky", systemImage: "pin") {
                     Screen { StickyViewController() }
                         .ignoresSafeArea(edges: .bottom)
