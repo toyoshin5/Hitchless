@@ -355,7 +355,7 @@ struct HitchlessTests {
         let screen = makeListScreen()
         screen.list.contentInsetAdjustmentBehavior = .automatic
         screen.layout.initialItem = AnyHitchlessItem(Item(id: 2, wraps: true))
-        func resize(_ size: CGSize, _ insets: UIEdgeInsets, _ change: (() -> Void) -> Void) {
+        func resize(_ size: CGSize, _ insets: UIEdgeInsets, _ change: (@escaping () -> Void) -> Void) {
             let steps: [() -> Void] = [
                 { screen.controller.additionalSafeAreaInsets = insets },
                 {
