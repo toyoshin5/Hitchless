@@ -61,11 +61,8 @@ final class HostingCells {
         }
     }
 
-    /// Takes the views out of cells that left the screen, and cleans up those of removed items.
-    func hideUnused() {
-        for controller in controllers.values {
-            controller.updatePlacement()
-        }
+    /// Cleans up the views of removed items once their cells disappeared.
+    func cleanUpRemoved() {
         removed.removeAll { controller in
             controller.updatePlacement()
             guard controller.view.isHidden else {
@@ -212,6 +209,22 @@ final class HitchlessHostingCollectionViewCell: UICollectionViewCell {
     /// The current content. Changes when the cell is reused for another item.
     weak var hosting: HitchlessHostingController?
     private(set) var stretch: CGFloat = 0
+    private var visibility: NSKeyValueObservation?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        // A cell that comes back soon after it left the screen is only shown again. UIKit calls none of its methods.
+        visibility = layer.observe(\.isHidden) { [weak self] _, _ in
+            MainActor.assumeIsolated {
+                self?.hosting?.updatePlacement()
+            }
+        }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
 
     override func apply(_ layoutAttributes: UICollectionViewLayoutAttributes) {
         super.apply(layoutAttributes)

@@ -7,20 +7,17 @@ public final class HitchlessDataSource<Section: Hashable & Sendable>:
     UICollectionViewDiffableDataSource<Section, AnyHitchlessItem>, HitchlessListSource {
     private let cells: CellFactory
     let cache: FramesCache
-    private let hostings: HostingCells
+    private let hostings = HostingCells()
     /// `nil` when the app uses another collection view.
     private weak var list: HitchlessListCollectionView?
 
     public init(collectionView: UICollectionView) {
         let cells = CellFactory()
         let cache = FramesCache(collectionView: collectionView)
-        let hostings = HostingCells()
         self.cells = cells
         self.cache = cache
-        self.hostings = hostings
         list = collectionView as? HitchlessListCollectionView
         super.init(collectionView: collectionView) { collectionView, indexPath, item in
-            hostings.hideUnused()
             cache.calculateInBackground()
             return cells.makeCell(for: item, at: indexPath, in: collectionView)
         }
@@ -96,7 +93,7 @@ public final class HitchlessDataSource<Section: Hashable & Sendable>:
         list?.layoutIfNeeded()
         list?.listLayout.needsItems = true
         super.apply(reconfiguringChanges(in: snapshot), animatingDifferences: animatingDifferences) { [hostings] in
-            hostings.hideUnused()
+            hostings.cleanUpRemoved()
             completion?()
         }
         if let layout = list?.listLayout, layout.needsItems {

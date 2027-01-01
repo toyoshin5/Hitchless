@@ -440,10 +440,14 @@ struct HitchlessTests {
         screen.list.layoutIfNeeded()
         #expect(screen.frame(ofRow: 0)?.height == 80)
 
-        await screen.scroll(to: 2000)
-        #expect(view.isHidden)
-        await screen.scroll(to: 0)
-        #expect(!view.isHidden && view.superview?.superview is UICollectionViewCell)
-        #expect(screen.hostedViews == [view])
+        // UIKit makes the cell again when it comes back at once, but only shows it again after a short pause.
+        for pause in [0, 100] {
+            await screen.scroll(to: 2000)
+            #expect(view.isHidden)
+            try? await Task.sleep(for: .milliseconds(pause))
+            await screen.scroll(to: 0)
+            #expect(!view.isHidden && view.superview?.superview is UICollectionViewCell)
+            #expect(screen.hostedViews == [view])
+        }
     }
 }
