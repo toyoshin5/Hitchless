@@ -1,37 +1,65 @@
-import CoreGraphics
+import UIKit
 
-/// The content of one row shown by a UIKit cell. The `id` must be unique within a list.
+/// The content of one cell. When it changes while the `id` stays the same, the cell is updated in place.
 public protocol HitchlessItem: Identifiable, Equatable, Sendable where ID: Sendable {
-    /// What the layout depends on, such as the row width and the fonts.
-    associatedtype Metrics: Equatable, Sendable
-    associatedtype Frames: HitchlessItemFrames
-
-    /// Whether the height is known and `frames(with:)` returns at once. Such rows appear without waiting for others.
-    var showsImmediately: Bool { get }
-
-    /// Calculates the layout inside the row. Runs on a background thread, so do not touch views.
-    func frames(with metrics: Metrics) -> Frames
+    associatedtype Frames: HitchlessFrames
+    /// Calculates the layout inside the cell. Runs on a background thread, so do not touch views.
+    func frames(in environment: HitchlessEnvironment) -> Frames
 }
 
-public extension HitchlessItem {
-    var showsImmediately: Bool { false }
+/// The finished layout of one cell, such as the frame of each label and image.
+public protocol HitchlessFrames: Sendable {
+    /// The height of the whole cell.
+    var height: CGFloat { get }
 }
 
-/// The calculated layout of one row.
-public protocol HitchlessItemFrames: Sendable {
-    var rowHeight: CGFloat { get }
+/// What the layout inside a cell depends on. Read from the collection view's layout, so the app never passes a width.
+public struct HitchlessEnvironment: Hashable, Sendable {
+    public let width: CGFloat
+    public let textSize: UIContentSizeCategory
+
+    init(width: CGFloat, traits: UITraitCollection) {
+        self.width = width
+        textSize = traits.preferredContentSizeCategory
+    }
 }
 
-/// The content of a row and its calculated layout, for the cell to show. Replaced when the content or the metrics change.
-public final class HitchlessPreparedItem<Item: HitchlessItem>: Sendable {
-    public let item: Item
-    public let frames: Item.Frames
-    /// The metrics generation it was calculated with.
-    let generation: Int
+/// An item of any type in a snapshot. Two of them are the same item when their type and `id` are the same.
+public struct AnyHitchlessItem: Hashable, @unchecked Sendable {
+    public let content: any Equatable & Sendable
+    let type: ObjectIdentifier
+    // Created from a Sendable `id`
+    private let id: AnyHashable
 
-    init(item: Item, metrics: Item.Metrics, generation: Int) {
-        self.item = item
-        self.generation = generation
-        frames = item.frames(with: metrics)
+    public init<Item: Identifiable & Equatable & Sendable>(_ content: Item) where Item.ID: Sendable {
+        self.content = content
+        id = AnyHashable(content.id)
+        type = ObjectIdentifier(Item.self)
+    }
+
+    public static func == (left: Self, right: Self) -> Bool {
+        left.type == right.type && left.id == right.id
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(type)
+        hasher.combine(id)
+    }
+
+    func hasSameContent(as other: Self) -> Bool {
+        func isEqual<Item: Equatable>(_ item: Item) -> Bool { item == other.content as? Item }
+        return isEqual(content)
+    }
+}
+
+/// Apple's snapshots, holding items of any type.
+public typealias HitchlessSnapshot<Section: Hashable & Sendable> = NSDiffableDataSourceSnapshot<Section, AnyHitchlessItem>
+public typealias HitchlessSectionSnapshot = NSDiffableDataSourceSectionSnapshot<AnyHitchlessItem>
+
+public extension NSDiffableDataSourceSnapshot where ItemIdentifierType == AnyHitchlessItem {
+    mutating func appendItems<Item: Identifiable & Equatable & Sendable>(
+        _ items: [Item], toSection section: SectionIdentifierType? = nil
+    ) where Item.ID: Sendable {
+        appendItems(items.map { AnyHitchlessItem($0) }, toSection: section)
     }
 }

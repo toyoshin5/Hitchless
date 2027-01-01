@@ -3,31 +3,27 @@ import UIKit
 
 /// A post whose frames Hitchless calculates on a background thread
 struct HitchlessPostItem: HitchlessItem {
-    struct Metrics: Equatable, Sendable {
-        let width: CGFloat
-    }
-
-    struct Frames: HitchlessItemFrames {
+    struct Frames: HitchlessFrames {
         let elements: [PostElement]
         let separator: CGRect
-        let rowHeight: CGFloat
+        let height: CGFloat
     }
 
     let post: Post
     var id: Int { post.id }
 
-    func frames(with metrics: Metrics) -> Frames {
+    func frames(in environment: HitchlessEnvironment) -> Frames {
         let padding = PostStyle.padding
         let content = PostContent(post)
-        let width = metrics.width - padding.left - padding.right
+        let width = environment.width - padding.left - padding.right
         let height = content.size(width: width).height
         var elements: [PostElement] = []
         content.place(in: CGRect(x: padding.left, y: padding.top, width: width, height: height), into: &elements)
         let separatorY = padding.top + height + padding.bottom
         return Frames(
             elements: elements,
-            separator: CGRect(x: 0, y: separatorY, width: metrics.width, height: PostStyle.separatorHeight),
-            rowHeight: separatorY + PostStyle.separatorHeight
+            separator: CGRect(x: 0, y: separatorY, width: environment.width, height: PostStyle.separatorHeight),
+            height: separatorY + PostStyle.separatorHeight
         )
     }
 }
@@ -45,7 +41,7 @@ struct PostElement: Sendable {
 }
 
 /// A cell that only assigns frames. A reused cell keeps its views.
-final class HitchlessPostCell: UICollectionViewCell {
+final class HitchlessPostCell: HitchlessCell<HitchlessPostItem> {
     private var labels: [UILabel] = []
     private var imageViews: [UIImageView] = []
     private var shapes: [UIView] = []
@@ -63,7 +59,7 @@ final class HitchlessPostCell: UICollectionViewCell {
         fatalError()
     }
 
-    func configure(_ frames: HitchlessPostItem.Frames) {
+    override func show(_ item: HitchlessPostItem, frames: HitchlessPostItem.Frames) {
         separator.frame = frames.separator
         var labelCount = 0
         var imageCount = 0

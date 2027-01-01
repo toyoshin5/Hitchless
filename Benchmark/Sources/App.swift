@@ -2,15 +2,13 @@ import SwiftUI
 
 enum BenchmarkMode: String, CaseIterable {
     case swiftui
-    case compositional
-    case flow
+    case autolayout
     case hitchless
 
     var title: String {
         switch self {
-        case .swiftui: "ScrollView + LazyVStack"
-        case .compositional: "UICollectionView + CompositionalLayout"
-        case .flow: "UICollectionView + FlowLayout"
+        case .swiftui: "SwiftUI + LazyVStack"
+        case .autolayout: "Auto Layout + CollectionView"
         case .hitchless: "Hitchless"
         }
     }
@@ -124,8 +122,8 @@ private struct ApproachView: View {
             switch mode {
             case .swiftui:
                 SwiftUIBenchmarkView(posts: posts, driver: driver)
-            case .compositional, .flow:
-                CollectionViewBenchmarkContainer(posts: posts, usesFlowLayout: mode == .flow, driver: driver)
+            case .autolayout:
+                CollectionViewBenchmarkContainer(posts: posts, driver: driver)
             case .hitchless:
                 HitchlessBenchmarkContainer(posts: posts, driver: driver)
             }

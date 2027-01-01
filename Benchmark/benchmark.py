@@ -18,9 +18,8 @@ from pathlib import Path
 
 MODES = {
     "hitchless": "Hitchless",
-    "flow": "UICollectionView + FlowLayout",
-    "swiftui": "ScrollView + LazyVStack",
-    "compositional": "UICollectionView + CompositionalLayout",
+    "autolayout": "Auto Layout + CollectionView",
+    "swiftui": "SwiftUI + LazyVStack",
 }
 ATTEMPTS = 3
 # Between two approaches the app waits for the list to settle and rests

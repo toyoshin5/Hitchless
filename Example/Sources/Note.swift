@@ -2,39 +2,31 @@ import Hitchless
 import UIKit
 
 struct Note: HitchlessItem {
-    struct Metrics: Equatable, Sendable {
-        let width: CGFloat
-        let textSize: UIContentSizeCategory
-
-        var font: UIFont {
-            .preferredFont(
-                forTextStyle: .body,
-                compatibleWith: UITraitCollection(preferredContentSizeCategory: textSize)
-            )
-        }
-    }
-
-    struct Frames: HitchlessItemFrames {
+    struct Frames: HitchlessFrames {
         let font: UIFont
         let text: CGRect
-        let rowHeight: CGFloat
+        let height: CGFloat
     }
 
     let id: UUID
     let text: String
 
-    func frames(with metrics: Metrics) -> Frames {
-        let width = metrics.width - 32
+    func frames(in environment: HitchlessEnvironment) -> Frames {
+        let font = UIFont.preferredFont(
+            forTextStyle: .body,
+            compatibleWith: UITraitCollection(preferredContentSizeCategory: environment.textSize)
+        )
+        let width = environment.width - 32
         let height = ceil((text as NSString).boundingRect(
             with: CGSize(width: width, height: .greatestFiniteMagnitude),
             options: .usesLineFragmentOrigin,
-            attributes: [.font: metrics.font],
+            attributes: [.font: font],
             context: nil
         ).height)
         return Frames(
-            font: metrics.font,
+            font: font,
             text: CGRect(x: 16, y: 12, width: width, height: height),
-            rowHeight: height + 24
+            height: height + 24
         )
     }
 }
