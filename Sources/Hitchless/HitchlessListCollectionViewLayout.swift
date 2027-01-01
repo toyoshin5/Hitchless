@@ -79,6 +79,8 @@ public final class HitchlessListCollectionViewLayout: UICollectionViewLayout {
     /// Whether the rows have to be taken from the data source again.
     var needsItems = true
     private var hasNewHeights = false
+    /// Whether the list got another size. `prepare` then places the rows for it.
+    private var isResized = false
     private var pinnedItem: PinnedItem?
     /// The latest change of the rows, until UIKit has scrolled and animated it.
     private var change: (oldRows: HitchlessListRows, oldOffset: CGFloat, newOffset: CGFloat)?
@@ -313,6 +315,13 @@ public final class HitchlessListCollectionViewLayout: UICollectionViewLayout {
             return
         }
         insets = collectionView.adjustedContentInset
+        if isResized {
+            isResized = false
+            let adjustment = updateRows(in: collectionView.bounds)
+            if adjustment != 0 {
+                collectionView.contentOffset.y += adjustment
+            }
+        }
         let oldRows = rows
         let offset = collectionView.contentOffset.y
         if let newOffset = takeRowsIfNeeded(in: collectionView.bounds) {
@@ -413,7 +422,7 @@ public final class HitchlessListCollectionViewLayout: UICollectionViewLayout {
         needsItems = needsItems || context.invalidateEverything || context.invalidateDataSourceCounts
         // While rows are inserted, deleted or moved, UIKit asks `targetContentOffset` instead.
         let isUpdate = isUpdating || context.invalidateDataSourceCounts && !context.invalidateEverything
-        if let collectionView, !isUpdate {
+        if let collectionView, !isUpdate, !isResized {
             let edges = rows.edges
             let newBounds = (context as? InvalidationContext)?.newBounds
             var bounds = newBounds ?? collectionView.bounds
@@ -434,10 +443,11 @@ public final class HitchlessListCollectionViewLayout: UICollectionViewLayout {
             return false
         }
         guard newBounds.size == collectionView.bounds.size else {
-            // With `true`, UIKit keeps the middle of the screen in place. Keep the top row instead.
-            invalidateLayout(with: invalidationContext(forBoundsChange: newBounds))
-            // Grow the content first, or UIKit scrolls back when the list gets taller.
-            collectionView.contentSize.height = max(collectionView.contentSize.height, contentHeight(in: newBounds))
+            // With `true`, UIKit keeps the middle of the screen in place. `prepare` keeps the top row instead.
+            isResized = true
+            invalidateLayout()
+            // Leave room until then, or UIKit scrolls back when the list gets taller.
+            collectionView.contentSize.height += newBounds.height
             return false
         }
         guard collectionView.adjustedContentInset == insets else {

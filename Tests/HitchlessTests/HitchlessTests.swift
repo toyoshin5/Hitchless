@@ -15,9 +15,11 @@ struct HitchlessTests {
 
         let id: Int
         var height: CGFloat = 100
+        /// Whether the row gets lower when the list gets wider, like text.
+        var wraps = false
 
         func frames(in environment: HitchlessEnvironment) -> Frames {
-            Frames(height: environment.textSize == .accessibilityLarge ? height * 2 : height)
+            wraps ? Frames(height: height * 400 / environment.width) : Frames(height: environment.textSize == .accessibilityLarge ? height * 2 : height)
         }
     }
 
@@ -328,6 +330,54 @@ struct HitchlessTests {
             screen.list.layoutIfNeeded()
             #expect(screen.list.contentOffset.y == 200)
         }
+    }
+
+    @Test("Rotating keeps the initial row in place below the safe area, even with few rows", arguments: [4, 30], [0, 1, 2, 3])
+    func initialRowStaysWhenRotated(rows: Int, way: Int) async {
+        let screen = makeListScreen()
+        screen.list.contentInsetAdjustmentBehavior = .automatic
+        screen.layout.initialItem = AnyHitchlessItem(Item(id: 2, wraps: true))
+        func resize(_ size: CGSize, _ insets: UIEdgeInsets, _ change: (() -> Void) -> Void) {
+            let steps: [() -> Void] = [
+                { screen.controller.additionalSafeAreaInsets = insets },
+                {
+                    if way.isMultiple(of: 2) {
+                        screen.list.frame = CGRect(origin: .zero, size: size)
+                    } else {
+                        screen.list.bounds.size = size
+                        screen.list.center = CGPoint(x: size.width / 2, y: size.height / 2)
+                    }
+                }
+            ]
+            change {
+                for step in way < 2 ? steps : steps.reversed() {
+                    step()
+                    if layoutBetween { screen.window.layoutIfNeeded() }
+                }
+                screen.window.layoutIfNeeded()
+            }
+        }
+        var layoutBetween = false
+        resize(CGSize(width: 400, height: 600), UIEdgeInsets(top: 100, left: 0, bottom: 80, right: 0)) { $0() }
+        await screen.show((0..<rows).map { AnyHitchlessItem(Item(id: $0, wraps: true)) })
+        for animated in [false, true] { for between in [false, true] {
+            layoutBetween = between
+            for (size, insets) in [
+                (CGSize(width: 800, height: 300), UIEdgeInsets(top: 50, left: 0, bottom: 60, right: 0)),
+                (CGSize(width: 400, height: 600), UIEdgeInsets(top: 100, left: 0, bottom: 80, right: 0))
+            ] {
+                resize(size, insets) { work in
+                    if animated { UIView.animate(withDuration: 0.1) { work() } } else { work() }
+                }
+                let top = screen.list.adjustedContentInset.top
+                #expect(screen.list.contentOffset.y + top == 200 * 400 / size.width)
+            }
+        } }
+        // Scrolling right after the resize still works.
+        screen.list.frame.size.height -= 100
+        screen.list.contentOffset.y = -100
+        screen.window.layoutIfNeeded()
+        #expect(screen.list.contentOffset.y == -100)
     }
 
     @Test("A short list avoids the safe area and never scrolls sideways", arguments: [
