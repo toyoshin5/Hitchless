@@ -4,14 +4,14 @@
 
 Hitchless is a data source for `UICollectionView` that calculates the layout inside cells on a background thread, so that fast scrolling stays smooth even when every cell is complex.
 
-- **Any arrangement.** It works with Apple's layouts: full-width rows, grids, sections that scroll sideways, and everything else `UICollectionViewCompositionalLayout` offers.
+- **An ordinary collection view.** For one column, pass the layout that comes with Hitchless to `UICollectionView`. For grids, sections that scroll sideways and everything else, use Apple's `UICollectionViewCompositionalLayout`.
 - **UIKit and SwiftUI.** Use it in both kinds of apps, and mix UIKit cells and SwiftUI views in one list.
 - **Little to manage.** It is a diffable data source that also handles the cell width, text size changes and content changes.
-- **Sticky rows included.** An optional one-column list adds sticky rows, shrinking headers and a scroll position that stays put.
+- **Sticky rows included.** The one-column layout has sticky rows, shrinking headers and a scroll position that stays put.
 
 It has no third-party dependencies and uses no private API.
 
-![Hitchless scrolls smoothly next to ScrollView + LazyVStack and UICollectionView with CompositionalLayout and FlowLayout, and has the lowest hitch time](docs/hitchless.gif)
+![Hitchless scrolls smoothly next to SwiftUI + LazyVStack and Auto Layout + CollectionView, and has the lowest hitch time](docs/hitchless.gif)
 
 <sub>Six flicks on an iPhone 17: the late frames of one measured run, replayed at 1.5× speed. Red marks the moments when a frame was late. See [Benchmarks](#benchmarks) for the numbers and conditions.</sub>
 
@@ -21,7 +21,7 @@ It has no third-party dependencies and uses no private API.
 
 A ProMotion (120 Hz) display needs a new frame about every 8.33 ms. If the app takes longer than that, the previous frame stays on screen and the scroll visibly stutters. This is called a hitch.
 
-`ScrollView + LazyVStack` and `UICollectionView + CompositionalLayout` measure text and resolve layout on the main thread each time a new row appears. When rows arrive quickly, that work adds up and misses the deadline. `FlowLayout` lets you supply the row heights in advance, but the layout inside each row still runs on the main thread.
+SwiftUI with `LazyVStack` and `UICollectionView` with Auto Layout cells both measure text and resolve layout on the main thread each time a new row appears. When rows arrive quickly, that work adds up and misses the deadline.
 
 Hitchless calculates each cell before it is needed, on a background thread, and caches the result. While scrolling, the main thread only assigns the finished frames to cells. The layout of the collection view asks each cell for its height, as with any self-sizing cell, and gets the calculated one at once.
 
@@ -44,7 +44,7 @@ flowchart LR
 
 ## Benchmarks
 
-A timeline that mixes posts with polls, league tables, ratings and weather forecasts was flicked six times, once every half second, on an iPhone 17 (iOS 26.0, 120 Hz, Release build) and recorded with the Animation Hitches instrument. A post takes up about 0.4 of the screen. The design and data are the same in all four approaches. Each approach was run three times.
+A timeline that mixes posts with polls, league tables, ratings and weather forecasts was flicked six times, once every half second, on an iPhone 17 (iOS 26.0, 120 Hz, Release build) and recorded with the Animation Hitches instrument. A post takes up about 0.4 of the screen. The design and data are the same in all three approaches. Each approach was run six times.
 
 ![Benchmark of six quick flicks through a mixed timeline](docs/benchmark-results-en.png)
 
@@ -57,18 +57,15 @@ A timeline that mixes posts with polls, league tables, ratings and weather forec
 
 | Approach | Average (ms/s) | P90 (ms/s) | P99 (ms/s) | Longest hitch (ms) | Average fps |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| **Hitchless** | **7.4** | **16.7** | **23.2** | **8.34** | **117.6** |
-| UICollectionView + FlowLayout | 12.5 | 16.7 | 41.7 | 16.67 | 115.1 |
-| UICollectionView + CompositionalLayout | 19.9 | 25.0 | 43.1 | 16.67 | 114.5 |
-| ScrollView + LazyVStack | 151.6 | 251.7 | 355.6 | 37.51 | 100.2 |
+| **Hitchless** | **1.4** | **0.0** | **8.3** | **8.33** | **116.1** |
+| Auto Layout + CollectionView | 21.7 | 25.0 | 50.0 | 16.67 | 112.8 |
+| SwiftUI + LazyVStack | 144.0 | 202.1 | 335.7 | 37.51 | 100.4 |
 
 - The first three number columns are hitch time ratios: milliseconds of hitching per second of scrolling. Lower is better.
-- The benchmark app produces the touches itself, so every run gets the same flicks: 330 pt in 0.03 seconds. When flicks follow each other quickly, iOS speeds the list up from about the fourth one on. On average, the list moved at 15,363 to 15,489 pt/s, depending on the approach.
-- Each run starts from a standstill at the top of the list, and the three seconds of flicking are measured. One launch of the app runs all four approaches, after a warm-up run that is not counted. There were three launches, each in a different order, and the thermal state was `Nominal` in all of them.
-- The table, the charts and the video come from version 0.1.0, with a `preparationDistance` of 20,000 pt. Version 0.2.0 was measured in the same way, in a later session, and the order stayed the same: Hitchless 8.3 ms/s (112.0 fps), FlowLayout 14.8 (110.0), CompositionalLayout 16.2 (109.1) and LazyVStack 126.5 (98.6).
-- The gap between Hitchless and FlowLayout is small: single runs came to 5.6–8.3 ms/s and 8.3–16.7 ms/s.
-- Average fps comes from `displayed-surfaces-interval`. P90 and P99 come from a one-second window moved in 50 ms steps (123 samples per approach).
-- FlowLayout was given exact row heights, measured for all 600 rows before scrolling started. That time is not part of the result. Its cell is the same Auto Layout cell as in the CompositionalLayout version.
+- The benchmark app produces the touches itself, so every run gets the same flicks: 330 pt in 0.03 seconds. When flicks follow each other quickly, iOS speeds the list up from about the fourth one on. On average, the list moved at 15,292 to 15,516 pt/s, depending on the approach.
+- Each run starts from a standstill at the top of the list, and the three seconds of flicking are measured. One launch of the app runs all three approaches, after a warm-up run that is not counted. There were six launches, with the order changed from one to the next, and the thermal state was `Nominal` in all of them.
+- "Auto Layout + CollectionView" is a `UICollectionView` with `UICollectionViewCompositionalLayout`, `.estimated` heights and cells that measure themselves with Auto Layout. "SwiftUI + LazyVStack" is a `LazyVStack` in a `ScrollView`.
+- Average fps comes from `displayed-surfaces-interval`. P90 and P99 come from a one-second window moved in 50 ms steps (246 samples per approach).
 
 </details>
 
@@ -76,7 +73,7 @@ A timeline that mixes posts with polls, league tables, ratings and weather forec
 <summary>Run it on your own device</summary>
 
 1. Open `Benchmark/Benchmark.xcodeproj`, choose your team and a bundle identifier of your own, and run the app once on an unlocked iPhone with Low Power Mode off.
-2. Record three launches with all four approaches, and print the table:
+2. Record three launches with all three approaches, and print the table:
 
 ```sh
 python3 Benchmark/benchmark.py --device <UDID> --bundle-id <your bundle identifier>
@@ -96,7 +93,7 @@ In Xcode, choose **File > Add Package Dependencies…** and enter `https://githu
 
 ## Usage
 
-The example below shows a list of notes. The list itself is the same in UIKit and SwiftUI apps. Only the last step differs. `Example/Example.xcodeproj` contains the same code as a small app you can run, together with a screen that mixes three arrangements and one with sticky rows.
+The example below shows a list of notes. The list itself is the same in UIKit and SwiftUI apps. Only the last step differs. `Example/Example.xcodeproj` contains the same code as a small app you can run, together with a screen that mixes three arrangements in one of Apple's layouts and one with sticky rows.
 
 ### 1. Describe a cell
 
@@ -176,13 +173,14 @@ final class NotesViewController: UIViewController, UICollectionViewDelegate {
 
     private lazy var list = UICollectionView(
         frame: view.bounds,
-        collectionViewLayout: UICollectionViewCompositionalLayout(section: .rows())
+        collectionViewLayout: HitchlessListCollectionViewLayout()
     )
     private lazy var dataSource = HitchlessDataSource<Int>(collectionView: list)
 
     override func viewDidLoad() {
         super.viewDidLoad()
         list.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        list.alwaysBounceVertical = true
         list.delegate = self
         view.addSubview(list)
         dataSource.register(NoteCell.self)
@@ -204,7 +202,7 @@ final class NotesViewController: UIViewController, UICollectionViewDelegate {
 }
 ```
 
-`.rows()` is a small helper that returns an ordinary `NSCollectionLayoutSection` with full-width cells.
+`HitchlessListCollectionViewLayout` places full-width rows in one column. Set `alwaysBounceVertical` to `true` with it, so that UIKit keeps the rows clear of the navigation bar even when the list is too short to scroll. For any other arrangement, see [Choosing a layout](#choosing-a-layout).
 
 ### 4. Put it on a screen
 
@@ -256,21 +254,30 @@ struct NotesScreen: View {
 
 ## Features
 
-### Any arrangement
+### Choosing a layout
 
-The layout of the collection view is yours. The same cell works in every section, because each one is calculated for its own width.
+The cells and the data source are the same for every layout. Only the layout you pass to `UICollectionView` differs.
+
+| What you show | Layout |
+| --- | --- |
+| One column, with or without [sticky rows](#sticky-rows) | `HitchlessListCollectionViewLayout` |
+| Grids, sections that scroll sideways, several arrangements in one list | `UICollectionViewCompositionalLayout` |
+| One column with swipe actions, drag to reorder, section headers or footers | `UICollectionViewCompositionalLayout` |
+
+Write Apple's layout as usual, and give the cells an `.estimated` height so that they can report the calculated one. This is a grid with two columns:
 
 ```swift
-let layout = UICollectionViewCompositionalLayout { index, _ in
-    switch index {
-    case 0: .carousel(itemWidth: 260)
-    case 1: .grid(columns: 2, spacing: 8)
-    default: .rows()
-    }
-}
+let item = NSCollectionLayoutItem(layoutSize: .init(
+    widthDimension: .fractionalWidth(1 / 2), heightDimension: .estimated(200)
+))
+let group = NSCollectionLayoutGroup.horizontal(
+    layoutSize: .init(widthDimension: .fractionalWidth(1), heightDimension: .estimated(200)),
+    repeatingSubitem: item, count: 2
+)
+let layout = UICollectionViewCompositionalLayout(section: NSCollectionLayoutSection(group: group))
 ```
 
-`.rows()`, `.grid(columns:spacing:)` and `.carousel(itemWidth:)` cover common cases. Build any other `NSCollectionLayoutSection` yourself and give the cells an `.estimated` height, so that they can report the calculated one. Headers, footers, decoration views and the delegate work as usual.
+Each cell is calculated for its own width, so one cell class works in every section. Decoration views, the delegate and everything else the layout offers work as usual.
 
 ### Several kinds of cells
 
@@ -313,12 +320,12 @@ dataSource.register(Header.self, in: self) { header in
 
 ### Sticky rows
 
-`HitchlessListCollectionView` is an optional list for one column. Use it instead of `UICollectionView` when rows should stop at the top, whether they are UIKit cells or SwiftUI views.
+With `HitchlessListCollectionViewLayout`, rows can stop at the top of the list, whether they are UIKit cells or SwiftUI views.
 
 ```swift
-let list = HitchlessListCollectionView()
-list.stickyStyle = .stacked
-list.stickyProvider = { item in
+let layout = HitchlessListCollectionViewLayout()
+layout.stickyStyle = .stacked
+layout.stickyProvider = { item in
     switch item.content as? Header {
     case .banner: .flexible(minimumHeight: 100)
     case .tabs: .fixed
@@ -339,21 +346,21 @@ Other rows pass underneath, so give sticky rows a background.
 
 ### Scroll position
 
-`HitchlessListCollectionView` also keeps rows where the user sees them:
+`HitchlessListCollectionViewLayout` also keeps rows where the user sees them:
 
 - **Rows added above:** the rows on screen stay where they are.
 - **Opening in the middle:** set `initialItem` to open with that row at the top, for example in a conversation. It stays there when earlier rows are added later.
-- **Replacing the list under a header:** call `pinItem(where:)` just before you apply the snapshot to keep a row, such as a tab bar, at the same height on screen. The pin ends when the user scrolls.
-- **Scrolling to a row:** use `scrollToItem(at:at:animated:)`, or `layoutAttributesForItem(at:)` with `stickyHeight` to stop below sticky rows.
+- **Replacing the list under a header:** call `pinItem(where:)` just before you apply the snapshot to keep a row, such as a tab bar, at the same height on screen. The pin ends when the list is scrolled.
+- **Scrolling to a row:** use `scrollToItem(at:at:animated:)` of the collection view. To stop below sticky rows, scroll to the position from `layoutAttributesForItem(at:)` minus `stickyHeight`.
 
 ## Limitations
 
 - **Layout is written by hand.** You calculate each `CGRect` yourself, including for right-to-left languages. If your cells are simple or few, `List` or a standard `UICollectionView` is less work.
-- **Cells must be allowed to decide their height.** Give them an `.estimated` height. With an `.absolute` or `.fractionalHeight` one, the layout ignores the calculated height.
+- **Cells must be allowed to decide their height.** Give them an `.estimated` height. With an `.absolute` or `.fractionalHeight` one, the layout ignores the calculated height. The one-column layout does this for you.
 - **Heights far away are estimates.** As with any self-sizing cells, the scroll indicator can move slightly while new cells appear.
-- **The one-column list is only for that.** `HitchlessListCollectionView` has no headers, footers, swipe actions or drag to reorder. Use one of Apple's layouts for those.
+- **Insets of the one-column layout.** Call `invalidateLayout()` after you change the top, left or right `contentInset` while the list is shown.
 - **SwiftUI views are measured on the main thread.** Use them for a few cells, not for the repeating ones.
-- **Long lists.** Snapshots are built and compared on the main thread, which takes longer with more items. With many thousands of items, add them in steps as the user scrolls.
+- **Long lists.** Snapshots are built and compared on the main thread, which takes longer with more items. With many thousands of items, add them in steps as the user scrolls. `UICollectionViewCompositionalLayout` also places every group of a section again each time a height becomes known, so put about 20 cells in each group when a section holds thousands.
 - **Section snapshots.** `apply(_:to:)` does not notice changed content. Use `reconfigureItems` there.
 - **`NavigationLink` on iOS 18.** Inside a `UINavigationController`, a `NavigationLink` in a SwiftUI cell is disabled. Use a `Button` and push from the view controller. A SwiftUI `NavigationStack` and iOS 26 or later are not affected.
 

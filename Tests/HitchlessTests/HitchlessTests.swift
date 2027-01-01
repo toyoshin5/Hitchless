@@ -141,8 +141,26 @@ struct HitchlessTests {
         Screen(HitchlessListCollectionViewLayout(), usesConstraints: usesConstraints)
     }
 
-    private func makeScreen(_ section: NSCollectionLayoutSection) -> Screen<UICollectionViewCompositionalLayout> {
-        Screen(UICollectionViewCompositionalLayout(section: section))
+    /// Cells of equal width in one of Apple's layouts, 20 pt apart.
+    private func makeGridScreen(columns: Int, usesFlowLayout: Bool = false) -> Screen<UICollectionViewLayout> {
+        if usesFlowLayout {
+            let layout = UICollectionViewFlowLayout()
+            layout.estimatedItemSize = CGSize(width: (400 - 20 * CGFloat(columns - 1)) / CGFloat(columns), height: 200)
+            layout.minimumInteritemSpacing = 20
+            layout.minimumLineSpacing = 20
+            return Screen(layout)
+        }
+        let item = NSCollectionLayoutItem(layoutSize: .init(
+            widthDimension: .fractionalWidth(1 / CGFloat(columns)), heightDimension: .estimated(200)
+        ))
+        let group = NSCollectionLayoutGroup.horizontal(
+            layoutSize: .init(widthDimension: .fractionalWidth(1), heightDimension: .estimated(200)),
+            repeatingSubitem: item, count: columns
+        )
+        group.interItemSpacing = .fixed(20)
+        let section = NSCollectionLayoutSection(group: group)
+        section.interGroupSpacing = 20
+        return Screen(UICollectionViewCompositionalLayout(section: section))
     }
 
     /// The places of the visible sticky rows, measured from the top of the screen.
@@ -487,9 +505,9 @@ struct HitchlessTests {
         #expect(screen.list.cellForItem(at: [0, 25])?.frame.minY == screen.list.contentOffset.y)
     }
 
-    @Test("Cells in Apple's layouts get the calculated height for their own width, and follow changes")
-    func cellsInCompositionalLayoutUseCalculatedHeights() async {
-        let screen = makeScreen(.grid(columns: 2, spacing: 20))
+    @Test("Cells in Apple's layouts get the calculated height for their own width, and follow changes", arguments: [false, true])
+    func cellsInAppleLayoutsUseCalculatedHeights(usesFlowLayout: Bool) async {
+        let screen = makeGridScreen(columns: 2, usesFlowLayout: usesFlowLayout)
         await screen.show(items(0..<100))
         #expect(screen.list.cellForItem(at: [0, 3])?.frame == CGRect(x: 210, y: 120, width: 190, height: 100))
 
@@ -499,8 +517,8 @@ struct HitchlessTests {
     }
 
     @Test("A SwiftUI cell in Apple's layouts keeps its view while off screen, and resizes with its content")
-    func hostingCellWorksInCompositionalLayout() async throws {
-        let screen = makeScreen(.rows())
+    func hostingCellWorksInAppleLayouts() async throws {
+        let screen = makeGridScreen(columns: 1)
         let model = HeaderModel()
         screen.header = AnyView(HeaderView(model: model))
         await screen.show([header] + items(0..<100))

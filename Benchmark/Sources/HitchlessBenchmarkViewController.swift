@@ -17,9 +17,7 @@ final class HitchlessBenchmarkViewController: UIViewController {
     private let posts: [Post]
     private let driver: ScrollDriver
 
-    private lazy var listView = UICollectionView(
-        frame: view.bounds, collectionViewLayout: UICollectionViewCompositionalLayout(section: .rows())
-    )
+    private lazy var listView = UICollectionView(frame: view.bounds, collectionViewLayout: HitchlessListCollectionViewLayout())
     private lazy var dataSource = HitchlessDataSource<Int>(collectionView: listView)
 
     init(posts: [Post], driver: ScrollDriver) {
@@ -37,6 +35,7 @@ final class HitchlessBenchmarkViewController: UIViewController {
         super.viewDidLoad()
         listView.backgroundColor = .systemBackground
         listView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        listView.alwaysBounceVertical = true
         view.addSubview(listView)
         dataSource.register(HitchlessPostCell.self)
 

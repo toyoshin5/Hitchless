@@ -6,13 +6,14 @@ final class NotesViewController: UIViewController, UICollectionViewDelegate {
 
     private lazy var list = UICollectionView(
         frame: view.bounds,
-        collectionViewLayout: UICollectionViewCompositionalLayout(section: .rows())
+        collectionViewLayout: HitchlessListCollectionViewLayout()
     )
     private lazy var dataSource = HitchlessDataSource<Int>(collectionView: list)
 
     override func viewDidLoad() {
         super.viewDidLoad()
         list.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        list.alwaysBounceVertical = true
         list.delegate = self
         view.addSubview(list)
         dataSource.register(NoteCell.self)

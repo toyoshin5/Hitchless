@@ -4,14 +4,14 @@
 
 Hitchless は、セルの中のレイアウトをバックグラウンドスレッドで計算する、`UICollectionView` 用のデータソースです。セルが複雑でも、速いスクロールの滑らかさを保ちます。
 
-- **どんな並べ方にも使える**: 縦 1 列、グリッド、横スクロールのセクションなど、`UICollectionViewCompositionalLayout` をはじめとする Apple 標準のレイアウトと組み合わせられます。
+- **普通の `UICollectionView` のまま使える**: 縦 1 列なら、付属のレイアウトを `UICollectionView` に渡します。グリッドや横スクロールなど、それ以外の並べ方には、Apple 標準の `UICollectionViewCompositionalLayout` を使います。
 - **UIKit でも SwiftUI でも**: どちらのアプリでも利用でき、1 つの一覧に UIKit のセルと SwiftUI のビューを混ぜられます。
 - **管理するものが少ない**: Diffable Data Source として動き、セルの幅、文字サイズ、内容の変化にも対応します。
-- **上端に固定する行**: 縦 1 列の専用リストも付いています。行の固定、縮むヘッダー、スクロール位置の維持ができます。
+- **上端に固定する行**: 縦 1 列のレイアウトでは、行の固定、縮むヘッダー、スクロール位置の維持ができます。
 
 外部ライブラリへの依存はなく、非公開 API も使っていません。
 
-![Hitchless と ScrollView + LazyVStack、UICollectionView（CompositionalLayout と FlowLayout）のスクロール比較。Hitchless の引っかかりが最も少ない](docs/hitchless.gif)
+![Hitchless、SwiftUI + LazyVStack、Auto Layout + CollectionView のスクロール比較。Hitchless の引っかかりが最も少ない](docs/hitchless.gif)
 
 <sub>iPhone 17 で 6 回弾いた計測 1 回分の引っかかりを、1.5 倍の速さで再現しています。赤い印は、フレームが間に合わなかった瞬間です。数値と条件は[パフォーマンス](#パフォーマンス)をご覧ください。</sub>
 
@@ -22,7 +22,7 @@ Hitchless は、セルの中のレイアウトをバックグラウンドスレ�
 
 120 Hz のディスプレイでは、約 8.33 ms ごとに次のフレームを用意する必要があります。間に合わなければ直前のフレームが画面に残り、スクロールの引っかかり（ヒッチ）として現れます。
 
-`ScrollView + LazyVStack` や `UICollectionView + CompositionalLayout` では、新しい行が画面に入るたびに、文字の計測と制約の解決がメインスレッドで行われます。複雑な行が次々と現れる高速スクロールでは、この計算が締切を超えやすくなります。`FlowLayout` には行の高さを先に計算して渡せますが、行の中の配置はメインスレッドに残ります。
+SwiftUI の `LazyVStack` でも、Auto Layout のセルを使う `UICollectionView` でも、新しい行が画面に入るたびに、文字の計測と配置の計算がメインスレッドで行われます。複雑な行が次々と現れる高速スクロールでは、この計算が締切を超えやすくなります。
 
 Hitchless は、各セルの計算をバックグラウンドスレッドで先に済ませ、結果を保存しておきます。スクロール中のメインスレッドは、計算済みの座標をセルに代入するだけです。レイアウトは、自分で高さを決めるセルと同じ手順で各セルに高さを尋ね、計算済みの値をすぐに受け取ります。
 
@@ -45,7 +45,7 @@ flowchart LR
 
 ## パフォーマンス
 
-投票、順位表、お店の評価、天気予報の付いた投稿が混ざる SNS 風の一覧を、実機の iPhone 17（iOS 26.0 / 120 Hz / Release ビルド）で 0.5 秒に 1 回、6 回弾き、Instruments の Animation Hitches で記録しました。1 件の投稿の高さは画面の約 0.4 倍です。デザインとデータは 4 方式で共通です。計測は方式ごとに 3 回です。
+投票、順位表、お店の評価、天気予報の付いた投稿が混ざる SNS 風の一覧を、実機の iPhone 17（iOS 26.0 / 120 Hz / Release ビルド）で 0.5 秒に 1 回、6 回弾き、Instruments の Animation Hitches で記録しました。1 件の投稿の高さは画面の約 0.4 倍です。デザインとデータは 3 方式で共通です。計測は方式ごとに 6 回です。
 
 ![いろいろな投稿が混ざった一覧を 6 回弾いたときの比較](docs/benchmark-results.png)
 
@@ -58,18 +58,15 @@ flowchart LR
 
 | 方式 | 平均 (ms/s) | P90 (ms/s) | P99 (ms/s) | 最長のヒッチ (ms) | 平均 FPS |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| **Hitchless** | **7.4** | **16.7** | **23.2** | **8.34** | **117.6** |
-| UICollectionView + FlowLayout | 12.5 | 16.7 | 41.7 | 16.67 | 115.1 |
-| UICollectionView + CompositionalLayout | 19.9 | 25.0 | 43.1 | 16.67 | 114.5 |
-| ScrollView + LazyVStack | 151.6 | 251.7 | 355.6 | 37.51 | 100.2 |
+| **Hitchless** | **1.4** | **0.0** | **8.3** | **8.33** | **116.1** |
+| Auto Layout + CollectionView | 21.7 | 25.0 | 50.0 | 16.67 | 112.8 |
+| SwiftUI + LazyVStack | 144.0 | 202.1 | 335.7 | 37.51 | 100.4 |
 
 - 平均・P90・P99 は、スクロール 1 秒あたりに引っかかった時間（Hitch Time Ratio）です。小さいほど滑らかです。
-- 指の操作は計測用アプリが再現するため、毎回同じです。1 回のフリックで、330 pt を 0.03 秒で動かします。続けて速く弾くと、iOS は 4 回目あたりから一覧を加速させます。一覧が動いた速さは、方式によって平均 15,363〜15,489 pt/s でした。
-- 各回とも、一覧の先頭で止まった状態から弾き始め、6 回弾く 3 秒間を計測しました。アプリを 1 回起動するごとに、集計に含めない準備の 1 回と、4 方式を 1 回ずつ実行しています。起動は 3 回で、方式の順番は毎回変えました。3 回とも Thermal State は `Nominal` でした。
-- 表、グラフ、動画は、バージョン 0.1.0 で `preparationDistance` を 20,000 pt にして計測したものです。バージョン 0.2.0 でも、後日同じ方法で計測し、順位は変わりませんでした。Hitchless 8.3 ms/s（112.0 fps）、FlowLayout 14.8（110.0）、CompositionalLayout 16.2（109.1）、LazyVStack 126.5（98.6）です。
-- Hitchless と FlowLayout の差は小さめです。1 回ごとの値は、Hitchless が 5.6〜8.3 ms/s、FlowLayout が 8.3〜16.7 ms/s でした。
-- 平均 FPS は `displayed-surfaces-interval` から、P90 と P99 は 1 秒の区間を 50 ms ずつずらした集計（方式ごとに 123 サンプル）から算出しました。
-- FlowLayout には、スクロール開始前に全 600 行を計測した正確な高さを渡しています。この計測時間は結果に含みません。セルは CompositionalLayout と同じ Auto Layout のセルです。
+- 指の操作は計測用アプリが再現するため、毎回同じです。1 回のフリックで、330 pt を 0.03 秒で動かします。続けて速く弾くと、iOS は 4 回目あたりから一覧を加速させます。一覧が動いた速さは、方式によって平均 15,292〜15,516 pt/s でした。
+- 各回とも、一覧の先頭で止まった状態から弾き始め、6 回弾く 3 秒間を計測しました。アプリを 1 回起動するごとに、集計に含めない準備の 1 回と、3 方式を 1 回ずつ実行しています。起動は 6 回で、方式の順番は毎回変えました。6 回とも Thermal State は `Nominal` でした。
+- 「Auto Layout + CollectionView」は、`UICollectionViewCompositionalLayout` を使い、高さを `.estimated` にして、Auto Layout のセルに自分の高さを計測させたものです。「SwiftUI + LazyVStack」は、`ScrollView` の中に `LazyVStack` を置いたものです。
+- 平均 FPS は `displayed-surfaces-interval` から、P90 と P99 は 1 秒の区間を 50 ms ずつずらした集計（方式ごとに 246 サンプル）から算出しました。
 
 </details>
 
@@ -77,7 +74,7 @@ flowchart LR
 <summary>手元の実機で計測する</summary>
 
 1. `Benchmark/Benchmark.xcodeproj` を開き、チームと自分用の Bundle Identifier を設定します。ロックを解除し、低電力モードをオフにした iPhone で、アプリを一度実行します。
-2. 次のコマンドで、4 方式を続けて実行する起動を 3 回記録し、結果の表を出力します。
+2. 次のコマンドで、3 方式を続けて実行する起動を 3 回記録し、結果の表を出力します。
 
 ```sh
 python3 Benchmark/benchmark.py --device <UDID> --bundle-id <Bundle Identifier>
@@ -97,7 +94,7 @@ Xcode の **File > Add Package Dependencies…** で `https://github.com/toyoshi
 
 ## 使い方
 
-メモの一覧を例に説明します。一覧そのものの作り方は UIKit のアプリでも SwiftUI のアプリでも同じで、最後の手順だけが異なります。同じコードを `Example/Example.xcodeproj` で実行できます。3 種類の並べ方を混ぜた画面と、上端に固定する行の画面も入っています。
+メモの一覧を例に説明します。一覧そのものの作り方は UIKit のアプリでも SwiftUI のアプリでも同じで、最後の手順だけが異なります。同じコードを `Example/Example.xcodeproj` で実行できます。Apple 標準のレイアウトで 3 種類の並べ方を混ぜた画面と、上端に固定する行の画面も入っています。
 
 ### 1. セルの内容を定義する
 
@@ -177,13 +174,14 @@ final class NotesViewController: UIViewController, UICollectionViewDelegate {
 
     private lazy var list = UICollectionView(
         frame: view.bounds,
-        collectionViewLayout: UICollectionViewCompositionalLayout(section: .rows())
+        collectionViewLayout: HitchlessListCollectionViewLayout()
     )
     private lazy var dataSource = HitchlessDataSource<Int>(collectionView: list)
 
     override func viewDidLoad() {
         super.viewDidLoad()
         list.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        list.alwaysBounceVertical = true
         list.delegate = self
         view.addSubview(list)
         dataSource.register(NoteCell.self)
@@ -205,7 +203,7 @@ final class NotesViewController: UIViewController, UICollectionViewDelegate {
 }
 ```
 
-`.rows()` は、横幅いっぱいのセルを縦に並べる、標準の `NSCollectionLayoutSection` を返す補助関数です。
+`HitchlessListCollectionViewLayout` は、横幅いっぱいの行を縦 1 列に並べます。あわせて `alwaysBounceVertical` を `true` にしてください。行が少なくスクロールできないときも、UIKit が行をナビゲーションバーに重ならない位置に置きます。ほかの並べ方は[レイアウトの選び方](#レイアウトの選び方)をご覧ください。
 
 ### 4. 画面に置く
 
@@ -257,21 +255,30 @@ struct NotesScreen: View {
 
 ## 機能
 
-### いろいろな並べ方
+### レイアウトの選び方
 
-コレクションビューのレイアウトは自由に選べます。計算はセクションごとの幅に合わせて行うため、同じセルをどのセクションでも使えます。
+セルとデータソースは、どのレイアウトでも同じです。変わるのは、`UICollectionView` に渡すレイアウトだけです。
+
+| 作りたい一覧 | 使うレイアウト |
+| --- | --- |
+| 縦 1 列（[上端に固定する行](#上端に固定する行)があってもよい） | `HitchlessListCollectionViewLayout` |
+| グリッド、横スクロール、複数の並べ方の組み合わせ | `UICollectionViewCompositionalLayout` |
+| スワイプ操作、ドラッグでの並べ替え、セクションのヘッダーやフッターがある縦 1 列 | `UICollectionViewCompositionalLayout` |
+
+Apple 標準のレイアウトは通常どおりに書き、セルの高さを `.estimated` にします。計算済みの高さがセルから伝わります。2 列のグリッドは次のとおりです。
 
 ```swift
-let layout = UICollectionViewCompositionalLayout { index, _ in
-    switch index {
-    case 0: .carousel(itemWidth: 260)
-    case 1: .grid(columns: 2, spacing: 8)
-    default: .rows()
-    }
-}
+let item = NSCollectionLayoutItem(layoutSize: .init(
+    widthDimension: .fractionalWidth(1 / 2), heightDimension: .estimated(200)
+))
+let group = NSCollectionLayoutGroup.horizontal(
+    layoutSize: .init(widthDimension: .fractionalWidth(1), heightDimension: .estimated(200)),
+    repeatingSubitem: item, count: 2
+)
+let layout = UICollectionViewCompositionalLayout(section: NSCollectionLayoutSection(group: group))
 ```
 
-よく使う形として `.rows()`、`.grid(columns:spacing:)`、`.carousel(itemWidth:)` を用意しています。ほかの形は `NSCollectionLayoutSection` を自分で作り、セルの高さを `.estimated` にしてください。計算済みの高さがセルから伝わります。ヘッダー、フッター、装飾ビュー、`delegate` も通常どおり使えます。
+計算はセルごとの幅に合わせて行うため、同じセルをどのセクションでも使えます。装飾ビューや `delegate` など、レイアウトの機能も通常どおり使えます。
 
 ### 複数の種類のセル
 
@@ -314,12 +321,12 @@ dataSource.register(Header.self, in: self) { header in
 
 ### 上端に固定する行
 
-`HitchlessListCollectionView` は、縦 1 列専用のリストです。行を一覧の上端に固定したいときに、`UICollectionView` の代わりに使います。UIKit のセルも SwiftUI のビューも固定できます。
+`HitchlessListCollectionViewLayout` では、行を一覧の上端に固定できます。UIKit のセルも SwiftUI のビューも固定できます。
 
 ```swift
-let list = HitchlessListCollectionView()
-list.stickyStyle = .stacked
-list.stickyProvider = { item in
+let layout = HitchlessListCollectionViewLayout()
+layout.stickyStyle = .stacked
+layout.stickyProvider = { item in
     switch item.content as? Header {
     case .banner: .flexible(minimumHeight: 100)
     case .tabs: .fixed
@@ -340,21 +347,21 @@ list.stickyProvider = { item in
 
 ### スクロール位置
 
-`HitchlessListCollectionView` は、見えている行の位置も保ちます。
+`HitchlessListCollectionViewLayout` は、見えている行の位置も保ちます。
 
 - **上に行が増えたとき**: 画面に見えている行の位置を保ちます。
 - **途中から開くとき**: 会話の途中などから開く場合は、`initialItem` を設定すると、その行が上端に来た状態で開きます。あとから上に行が増えても位置を保ちます。
-- **ヘッダーの下を差し替えるとき**: スナップショットを適用する直前に `pinItem(where:)` を呼ぶと、タブの行などを画面上の同じ高さに留められます。ユーザーがスクロールすると解除されます。
-- **特定の行へ移動するとき**: `scrollToItem(at:at:animated:)` を使います。固定した行に隠れないようにするには、`layoutAttributesForItem(at:)` の位置から `stickyHeight` を引いた位置へ移動してください。
+- **ヘッダーの下を差し替えるとき**: スナップショットを適用する直前に `pinItem(where:)` を呼ぶと、タブの行などを画面上の同じ高さに留められます。一覧がスクロールすると解除されます。
+- **特定の行へ移動するとき**: コレクションビューの `scrollToItem(at:at:animated:)` を使います。固定した行に隠れないようにするには、`layoutAttributesForItem(at:)` の位置から `stickyHeight` を引いた位置へ移動してください。
 
 ## 制約
 
 - **レイアウトは手で書く**: 右から左へ書く言語への対応も含めて、部品ごとの `CGRect` を自分で計算します。セルが単純な場合や少ない場合は、`List` や標準の `UICollectionView` のほうが簡潔です。
-- **高さはセルに任せる**: セルの高さは `.estimated` にしてください。`.absolute` や `.fractionalHeight` にすると、計算した高さは使われません。
+- **高さはセルに任せる**: セルの高さは `.estimated` にしてください。`.absolute` や `.fractionalHeight` にすると、計算した高さは使われません。縦 1 列のレイアウトでは、この設定は不要です。
 - **遠くのセルの高さは見積もり**: 自分で高さを決める通常のセルと同じく、新しいセルが現れるときにスクロールバーが少し動くことがあります。
-- **縦 1 列専用のリストにない機能**: `HitchlessListCollectionView` は、ヘッダー、フッター、スワイプ操作、ドラッグでの並べ替えに対応していません。必要な場合は Apple 標準のレイアウトを使ってください。
+- **縦 1 列のレイアウトの余白**: 表示中に `contentInset` の上、左、右を変えたときは、`invalidateLayout()` を呼んでください。
 - **SwiftUI のビューはメインスレッドで計測する**: 繰り返し並ぶセルには使わず、少数のセルにとどめてください。
-- **とても長い一覧**: スナップショットの作成と比較はメインスレッドで行うため、件数が増えるほど時間がかかります。数千件を超えるときは、スクロールに合わせて少しずつ追加してください。
+- **とても長い一覧**: スナップショットの作成と比較はメインスレッドで行うため、件数が増えるほど時間がかかります。数千件を超えるときは、スクロールに合わせて少しずつ追加してください。また、`UICollectionViewCompositionalLayout` は、セルの高さが決まるたびにセクション内のグループをすべて並べ直します。1 つのセクションに数千件を入れるときは、20 件ほどを 1 つのグループにまとめてください。
 - **セクション単位のスナップショット**: `apply(_:to:)` では内容の変化を検出しません。`reconfigureItems` を使ってください。
 - **iOS 18 の `NavigationLink`**: `UINavigationController` の中では、SwiftUI のセルに置いた `NavigationLink` が押せません。`Button` にして、ビューコントローラから遷移してください。SwiftUI の `NavigationStack` の中や iOS 26 以上では問題ありません。
 
