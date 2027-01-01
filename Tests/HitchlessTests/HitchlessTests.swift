@@ -247,6 +247,7 @@ struct HitchlessTests {
         var snapshot = screen.dataSource.snapshot()
         snapshot.insertItems([item(40), item(41, height: 170), item(42)], beforeItem: item(2))
         await screen.dataSource.apply(snapshot, animatingDifferences: true)
+        await screen.finishCalculation()
         #expect(screen.list.cellForItem(at: [0, 11])?.frame.minY == screen.list.contentOffset.y - 30)
     }
 
