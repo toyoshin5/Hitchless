@@ -15,8 +15,8 @@ protocol HitchlessListSource: AnyObject {
 ///
 /// Rows on screen always have exact heights. The others are estimated until they were calculated in the background.
 ///
+/// - Set `alwaysBounceVertical` to `true`. Otherwise UIKit insets the list for the safe area only once it can scroll.
 /// - Call `invalidateLayout()` after you change the top, left or right `contentInset` while the list is shown.
-/// - Set `alwaysBounceVertical` if the list can be too short to scroll. Otherwise UIKit adds no insets for the safe area.
 public final class HitchlessListCollectionViewLayout: UICollectionViewLayout {
     /// What a row does at the top of the list. Other rows pass underneath, so give sticky rows a background.
     public enum Sticky: Equatable, Sendable {
@@ -74,13 +74,14 @@ public final class HitchlessListCollectionViewLayout: UICollectionViewLayout {
     private var rows = HitchlessListRows()
     /// What the heights were measured for. `nil` until the list has a width.
     private var environment: HitchlessEnvironment?
-    /// The insets the rows were placed for.
+    /// The size and the insets the rows were placed for.
+    private var size = CGSize.zero
     private var insets = UIEdgeInsets.zero
     /// Whether the rows have to be taken from the data source again.
     var needsItems = true
     private var hasNewHeights = false
-    /// Whether the list got another size. `prepare` then places the rows for it.
-    private var isResized = false
+    /// Whether UIKit is about to insert, delete or move rows.
+    private var isUpdateComing = false
     private var pinnedItem: PinnedItem?
     /// The latest change of the rows, until UIKit has scrolled and animated it.
     private var change: (oldRows: HitchlessListRows, oldOffset: CGFloat, newOffset: CGFloat)?
@@ -199,7 +200,7 @@ public final class HitchlessListCollectionViewLayout: UICollectionViewLayout {
             rows.markAsResized(index)
         }
         hasNewHeights = true
-        guard let collectionView, !isUpdating else {
+        guard let collectionView, isSettled(in: collectionView.bounds), !isUpdating else {
             return
         }
         let edges = rows.edges
@@ -314,18 +315,21 @@ public final class HitchlessListCollectionViewLayout: UICollectionViewLayout {
         guard let collectionView else {
             return
         }
-        insets = collectionView.adjustedContentInset
-        if isResized {
-            isResized = false
-            let adjustment = updateRows(in: collectionView.bounds)
-            if adjustment != 0 {
-                collectionView.contentOffset.y += adjustment
-            }
+        var offset = collectionView.contentOffset
+        if size != collectionView.bounds.size || insets != collectionView.adjustedContentInset {
+            size = collectionView.bounds.size
+            insets = collectionView.adjustedContentInset
+            offset.x = -insets.left
         }
-        let oldRows = rows
-        let offset = collectionView.contentOffset.y
-        if let newOffset = takeRowsIfNeeded(in: collectionView.bounds) {
-            change = (oldRows, offset, newOffset)
+        if isUpdateComing {
+            isUpdateComing = false
+            let oldRows = rows
+            change = takeRowsIfNeeded(in: collectionView.bounds).map { (oldRows, offset.y, $0) }
+        } else if !isUpdating {
+            offset.y += updateRows(in: collectionView.bounds)
+        }
+        if offset != collectionView.contentOffset {
+            collectionView.contentOffset = offset
         }
     }
 
@@ -416,23 +420,32 @@ public final class HitchlessListCollectionViewLayout: UICollectionViewLayout {
         InvalidationContext.self
     }
 
-    /// Every change passes here before UIKit asks for the new places, so this is where the list is told how far to scroll.
-    /// Unlike setting the scroll position, that does not stop a scroll animation.
+    /// Whether the rows are placed for the current size and insets. If not, `prepare` places them.
+    private func isSettled(in bounds: CGRect) -> Bool {
+        !needsItems && bounds.size == size && collectionView?.adjustedContentInset == insets
+    }
+
     override public func invalidateLayout(with context: UICollectionViewLayoutInvalidationContext) {
         needsItems = needsItems || context.invalidateEverything || context.invalidateDataSourceCounts
-        // While rows are inserted, deleted or moved, UIKit asks `targetContentOffset` instead.
-        let isUpdate = isUpdating || context.invalidateDataSourceCounts && !context.invalidateEverything
-        if let collectionView, !isUpdate, !isResized {
-            let edges = rows.edges
+        isUpdateComing = isUpdateComing || context.invalidateDataSourceCounts && !context.invalidateEverything
+        if let collectionView, !isUpdateComing, !isUpdating {
             let newBounds = (context as? InvalidationContext)?.newBounds
             var bounds = newBounds ?? collectionView.bounds
-            bounds.origin.y += context.contentOffsetAdjustment.y
-            context.contentOffsetAdjustment.y += updateRows(in: bounds)
-            if newBounds?.size == collectionView.bounds.size, collectionView.adjustedContentInset == insets, rows.edges == edges {
-                // When the list only scrolled, place nothing again except the sticky rows.
-                let old = stickySpans(offset: collectionView.bounds.minY)
-                let moved = stickySpans(offset: bounds.minY).filter { old[$0.key] != $0.value }
-                context.invalidateItems(at: moved.keys.map(rows.indexPath))
+            if isSettled(in: bounds) {
+                // Scrolled, or heights arrived. Unlike setting the scroll position, this does not stop a scroll animation.
+                let edges = rows.edges
+                bounds.origin.y += context.contentOffsetAdjustment.y
+                context.contentOffsetAdjustment.y += updateRows(in: bounds)
+                if newBounds != nil, rows.edges == edges {
+                    // When the list only scrolled, place nothing again except the sticky rows.
+                    let old = stickySpans(offset: collectionView.bounds.minY)
+                    let moved = stickySpans(offset: bounds.minY).filter { old[$0.key] != $0.value }
+                    context.invalidateItems(at: moved.keys.map(rows.indexPath))
+                }
+            } else if collectionView.contentSize.height > collectionView.bounds.height - insets.top - insets.bottom {
+                // Leave room until `prepare`, or UIKit scrolls back when more of the list becomes visible.
+                context.contentSizeAdjustment.width = bounds.width - collectionView.bounds.width
+                context.contentSizeAdjustment.height += bounds.height
             }
         }
         super.invalidateLayout(with: context)
@@ -444,10 +457,7 @@ public final class HitchlessListCollectionViewLayout: UICollectionViewLayout {
         }
         guard newBounds.size == collectionView.bounds.size else {
             // With `true`, UIKit keeps the middle of the screen in place. `prepare` keeps the top row instead.
-            isResized = true
-            invalidateLayout()
-            // Leave room until then, or UIKit scrolls back when the list gets taller.
-            collectionView.contentSize.height += newBounds.height
+            invalidateLayout(with: invalidationContext(forBoundsChange: newBounds))
             return false
         }
         guard collectionView.adjustedContentInset == insets else {

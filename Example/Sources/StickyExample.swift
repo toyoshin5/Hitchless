@@ -18,6 +18,7 @@ final class StickyViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         list.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        list.alwaysBounceVertical = true
         layout.stickyStyle = .stacked
         layout.stickyProvider = { item in
             switch item.content as? Header {

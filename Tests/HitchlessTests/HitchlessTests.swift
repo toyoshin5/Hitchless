@@ -363,14 +363,14 @@ struct HitchlessTests {
         for animated in [false, true] { for between in [false, true] {
             layoutBetween = between
             for (size, insets) in [
-                (CGSize(width: 800, height: 300), UIEdgeInsets(top: 50, left: 0, bottom: 60, right: 0)),
+                (CGSize(width: 900, height: 300), UIEdgeInsets(top: 50, left: 50, bottom: 60, right: 50)),
                 (CGSize(width: 400, height: 600), UIEdgeInsets(top: 100, left: 0, bottom: 80, right: 0))
             ] {
                 resize(size, insets) { work in
                     if animated { UIView.animate(withDuration: 0.1) { work() } } else { work() }
                 }
                 let top = screen.list.adjustedContentInset.top
-                #expect(screen.list.contentOffset.y + top == 200 * 400 / size.width)
+                #expect(screen.list.contentOffset.y + top == 200 * 400 / screen.layout.rowWidth)
             }
         } }
         // Scrolling right after the resize still works.
